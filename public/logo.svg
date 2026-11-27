@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="ss-red" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ff2a36"/>
+      <stop offset="0.55" stop-color="#e50914"/>
+      <stop offset="1" stop-color="#9c0610"/>
+    </linearGradient>
+    <!-- play-button notch is a real cut-out, so it stays visible on any background -->
+    <mask id="ss-notch" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
+      <rect width="1024" height="1024" fill="#fff"/>
+      <path d="M470 452 L470 588 L582 520 Z" fill="#000"/>
+    </mask>
+  </defs>
+  <!-- Superstream "S": one continuous ribbon, ends cut square -->
+  <path mask="url(#ss-notch)"
+        d="M700 318 C660 262 590 236 508 236 C396 236 318 296 318 378 C318 460 392 494 512 520 C632 546 706 580 706 662 C706 744 628 798 516 798 C432 798 364 770 324 714"
+        fill="none" stroke="url(#ss-red)" stroke-width="132" stroke-linecap="butt" stroke-linejoin="round"/>
+</svg>

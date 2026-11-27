@@ -1,0 +1,12 @@
+node_modules/
+temp/
+download_config.ini
+dist/
+*.zip
+*secret.txt
+
+# Tool caches / local signing (never commit)
+.impeccable/
+*.jks
+*.keystore
+keystore.properties

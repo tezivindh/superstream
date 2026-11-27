@@ -1,0 +1,41 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+@font-face{font-family:Bebas;src:url(../src/styles/fonts/bebas-neue-regular.woff2) format("woff2")}
+html,body{margin:0;padding:0;overflow:hidden;background:transparent}
+#c{position:relative;display:flex;align-items:center;justify-content:center;flex-direction:column}
+img{display:block}
+.wm{font-family:Bebas;color:#e50914;line-height:1;white-space:nowrap}
+.mono{filter:brightness(0) invert(1)}
+</style></head><body>
+<div id="c"></div>
+<script>
+// ?kind=square|round|fg|mono|splash|banner|plain&w=&h=
+const q = new URLSearchParams(location.search);
+const kind = q.get("kind"), w = +q.get("w"), h = +q.get("h") || w;
+const c = document.getElementById("c");
+c.style.width = w + "px"; c.style.height = h + "px";
+const S = (size, extra = "") => `<img class="${extra}" src="logo-s.svg" style="width:${size}px;height:${size}px">`;
+const m = Math.min(w, h);
+if (kind === "square") { c.style.background = "#0a0a0a"; c.style.borderRadius = (w * 0.22) + "px"; c.innerHTML = S(w); }
+else if (kind === "round") { c.style.background = "#0a0a0a"; c.style.borderRadius = "50%"; c.innerHTML = S(w * 1.05); }
+else if (kind === "plain") { c.innerHTML = S(w); }
+else if (kind === "fg") { c.innerHTML = S(w * 0.9); }
+else if (kind === "mono") { c.innerHTML = S(w * 0.9, "mono"); }
+else if (kind === "splash") {
+  c.style.background = "#000"; c.style.gap = (m * 0.02) + "px";
+  c.innerHTML = S(m * 0.42) + `<div class="wm" style="font-size:${m * 0.1}px;letter-spacing:${m * 0.004}px">SUPERSTREAM</div>`;
+}
+else if (kind === "sidebar") { // NSIS installer sidebar (164x314)
+  c.style.background = "linear-gradient(180deg,#000 0%,#1a0204 100%)"; c.style.gap = (w * 0.06) + "px";
+  c.innerHTML = S(w * 0.75) + `<div class="wm" style="font-size:${w * 0.16}px;letter-spacing:${w * 0.008}px">SUPERSTREAM</div>`;
+}
+else if (kind === "banner") {
+  // the S artwork has ~30% side padding inside its square, so pull the text in
+  c.style.background = "#000"; c.style.flexDirection = "row";
+  c.innerHTML = `<div style="margin-right:${-h * 0.09}px">${S(h * 0.5)}</div>` +
+    `<div class="wm" style="font-size:${h * 0.22}px;letter-spacing:${h * 0.008}px">SUPERSTREAM</div>`;
+}
+document.fonts.ready.then(() => document.title = "ready");
+</script>
+</body></html>

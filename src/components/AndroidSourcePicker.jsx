@@ -1,0 +1,76 @@
+// Android detail pages: pick the streaming source before pressing Play
+// (the desktop picks it inside the inline player, which Android doesn't show).
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { setGamepadFocus } from "../utils/gamepadSpatialNav";
+import { isTV } from "../platform";
+
+export default function AndroidSourcePicker({ sources, value, onPick }) {
+  const [open, setOpen] = useState(false);
+  const activeRef = useRef(null);
+  const triggerRef = useRef(null);
+  const current = sources.find((s) => s.id === value);
+
+  useEffect(() => {
+    if (open && isTV() && activeRef.current) setGamepadFocus(activeRef.current);
+  }, [open]);
+
+  const close = (refocus = true) => {
+    setOpen(false);
+    if (refocus && isTV() && triggerRef.current)
+      setTimeout(() => setGamepadFocus(triggerRef.current), 0);
+  };
+
+  return (
+    <>
+      <button
+        ref={triggerRef}
+        className="btn btn-secondary"
+        onClick={() => setOpen(true)}
+      >
+        ⚙ {current?.label ?? "Source"}
+      </button>
+      {open &&
+        createPortal(
+          <div className="modal-overlay source-sheet" onClick={() => close()}>
+            <div
+              className="source-sheet__panel"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="source-sheet__title">Source</div>
+              {sources.map((src) => (
+                <button
+                  key={src.id}
+                  ref={src.id === value ? activeRef : undefined}
+                  className={
+                    "source-sheet__item" +
+                    (src.id === value ? " source-sheet__item--active" : "")
+                  }
+                  onClick={() => {
+                    close();
+                    if (src.id !== value) onPick(src.id);
+                  }}
+                >
+                  <span>{src.label}</span>
+                  {src.tag && (
+                    <span className="source-dropdown__tag">{src.tag}</span>
+                  )}
+                  {src.note && (
+                    <span className="source-dropdown__note">{src.note}</span>
+                  )}
+                </button>
+              ))}
+              <button
+                className="btn btn-ghost source-sheet__close"
+                data-gamepad-close
+                onClick={() => close()}
+              >
+                Close
+              </button>
+            </div>
+          </div>,
+          document.body,
+        )}
+    </>
+  );
+}
