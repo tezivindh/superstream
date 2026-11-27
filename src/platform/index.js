@@ -17,6 +17,12 @@ export function isTV() {
   return document.documentElement.classList.contains("tv");
 }
 
+// Shortcut modifier shown in labels: ⌘ on macOS, Ctrl elsewhere (both work).
+export const MOD_KEY =
+  typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || "")
+    ? "⌘"
+    : "Ctrl+";
+
 // Features that only exist on some platforms. UI hides what is false.
 export const capabilities = {
   downloads: isElectron,

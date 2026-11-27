@@ -611,6 +611,21 @@ if (!gotTheLock) {
 
   app.whenReady().then(() => {
     _bench("app ready");
+    // Some ISPs (e.g. Jio) answer DNS for TMDB and stream hosts with a block
+    // page address. Resolve through DNS-over-HTTPS instead (Windows/Linux/mac
+    // counterpart of NetBypass on Android). IP-based endpoints need no
+    // bootstrap lookup, so they work even when the ISP's DNS is filtered.
+    try {
+      app.configureHostResolver({
+        secureDnsMode: "secure",
+        secureDnsServers: [
+          "https://1.1.1.1/dns-query",
+          "https://8.8.8.8/dns-query",
+        ],
+      });
+    } catch (e) {
+      console.warn("[dns] DoH setup failed:", e.message);
+    }
     createWindow();
   });
   app.on("window-all-closed", () => app.quit());

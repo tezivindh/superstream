@@ -34,7 +34,7 @@ import {
 } from "../utils/homeLayout";
 import { collectBackupData, restoreBackupData } from "../utils/backup";
 import { formatBytes } from "../utils/storage";
-import { capabilities } from "../platform";
+import { capabilities, MOD_KEY } from "../platform";
 
 // ── Custom Select ─────────────────────────────────────────────────────────────
 function SettingsSelect({ value, onChange, options, style }) {
@@ -3320,7 +3320,7 @@ function SettingsTopBar({ sectionRefs, contentRef }) {
                   letterSpacing: 0.5,
                 }}
               >
-                ⌘K
+                {MOD_KEY}K
               </span>
             </button>
           )}

@@ -5,7 +5,7 @@
 import fs from "node:fs";
 
 const [cmd, arg] = process.argv.slice(2);
-const pages = await (await fetch("http://127.0.0.1:9222/json/list")).json();
+const pages = await (await fetch(`http://127.0.0.1:${process.env.CDP_PORT || 9222}/json/list`)).json();
 const want = process.env.CDP_PAGE || "https://localhost";
 const page = pages.find((p) => p.url.includes(want)) || pages[0];
 const ws = new WebSocket(page.webSocketDebuggerUrl);

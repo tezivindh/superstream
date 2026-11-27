@@ -13,7 +13,7 @@ import {
   BackIcon,
   HelpIcon,
 } from "./Icons";
-import { capabilities } from "../platform";
+import { capabilities, MOD_KEY } from "../platform";
 
 export default function Sidebar({
   page,
@@ -117,7 +117,7 @@ export default function Sidebar({
         <SideBtn onClick={onBack} icon={<BackIcon />} label="Back (Ctrl+Z)" />
       )}
 
-      <SideBtn onClick={onSearch} icon={<SearchIcon />} label="Search  (⌘F)" />
+      <SideBtn onClick={onSearch} icon={<SearchIcon />} label={`Search  (${MOD_KEY}F)`} />
       <SideBtn
         active={page === "home"}
         onClick={() => onNavigate("home")}
