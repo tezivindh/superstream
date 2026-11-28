@@ -11,7 +11,9 @@ import android.media.AudioManager;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
+import android.graphics.drawable.StateListDrawable;
 import android.view.GestureDetector;
+import android.view.KeyEvent;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -53,6 +55,7 @@ final class PlayerOverlay extends FrameLayout {
 
     private final Activity activity;
     private final Host host;
+    private final boolean tv;          // Android TV: remote (D-pad) control
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final AudioManager audio;
 
@@ -82,7 +85,9 @@ final class PlayerOverlay extends FrameLayout {
     private final SeekBar seek;
     private final LinearLayout bottomButtons;
     private final View btnEpisodes, btnNext;
-    private final LinearLayout btnQuality, btnAudio;
+    private final LinearLayout btnQuality, btnAudio, btnSleep;
+    private long sleepAt;          // 0 = off
+    private boolean sleepAtEnd;    // pause when this episode ends
     private final TextView skipBtn;
     private final LinearLayout nextBox;
     private final TextView nextBtn;
@@ -94,10 +99,11 @@ final class PlayerOverlay extends FrameLayout {
     private int dragMode; // 0 none, 1 brightness, 2 volume, 3 scrub
     private float dragStartX, dragStartY, dragStartValue;
 
-    PlayerOverlay(Activity a, Host host) {
+    PlayerOverlay(Activity a, Host host, boolean tv) {
         super(a);
         this.activity = a;
         this.host = host;
+        this.tv = tv;
         this.audio = (AudioManager) a.getSystemService(Context.AUDIO_SERVICE);
         setClipChildren(false);
 
@@ -105,7 +111,7 @@ final class PlayerOverlay extends FrameLayout {
         controls = new FrameLayout(a);
         addView(controls, match());
         View scrim = new View(a);
-        scrim.setBackgroundColor(0x66000000);
+        scrim.setBackgroundColor(tv ? 0xA6000000 : 0x66000000); // TV: hide the embed's own paused UI
         controls.addView(scrim, match());
 
         View topShade = new View(a);
@@ -142,6 +148,7 @@ final class PlayerOverlay extends FrameLayout {
         playPause.setContentDescription("Play or pause");
         playPause.setPadding(dp(14), dp(14), dp(14), dp(14));
         playPause.setOnClickListener(v -> { togglePlay(); scheduleHide(); });
+        remoteFocusable(playPause, dp(42));
         LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(dp(84), dp(84));
         pp.setMargins(dp(40), 0, dp(40), 0);
         centre.addView(playPause, pp);
@@ -184,6 +191,8 @@ final class PlayerOverlay extends FrameLayout {
         bottomButtons = row();
         bottomButtons.setGravity(Gravity.CENTER);
         bottomButtons.addView(labelButton(R.drawable.ic_pl_speed, "Speed (1x)", v -> showSpeedPanel()));
+        btnSleep = labelButton(R.drawable.ic_pl_sleep, "Sleep", v -> showSleepPanel());
+        bottomButtons.addView(btnSleep);
         btnEpisodes = labelButton(R.drawable.ic_pl_episodes, "Episodes", v -> showEpisodesPanel());
         bottomButtons.addView(btnEpisodes);
         bottomButtons.addView(labelButton(R.drawable.ic_pl_server, "Server", v -> showServerPanel()));
@@ -329,6 +338,7 @@ final class PlayerOverlay extends FrameLayout {
     boolean handleBack() {
         if (panel != null) { closePanel(); return true; }
         if (locked) { flashUnlock(); return true; }
+        if (tv && active && controlsShown) { setControlsShown(false); return true; }
         return false;
     }
 
@@ -362,12 +372,20 @@ final class PlayerOverlay extends FrameLayout {
             timeLeft.setText("-" + fmt(Math.max(0, dur - cur)));
         }
         seek.setSecondaryProgress((int) (Math.max(cur, buffered) / dur * 1000));
+        seek.setKeyProgressIncrement(Math.max(1, (int) Math.round(10 / dur * 1000)));
         checkSkip();
         checkNext();
     }
 
     void onEnded() {
         if (!active) return;
+        if (sleepAtEnd) { // sleep timer: stop here, no next episode
+            sleepAtEnd = false;
+            updateSleepLabel();
+            host.command(cmd("pause"));
+            toast("Sleep timer: playback stopped");
+            return;
+        }
         if (hasNext() && !nextFired) {
             if (autoplayEnabled()) fireNext();
             else showNextBox();
@@ -471,6 +489,7 @@ final class PlayerOverlay extends FrameLayout {
 
     private void fireNext() {
         if (nextFired || !hasNext()) return;
+        if (sleepAtEnd) { onEnded(); return; }
         nextFired = true;
         countdown = -1;
         hideNextBox();
@@ -606,6 +625,54 @@ final class PlayerOverlay extends FrameLayout {
         list.addView(h);
     }
 
+    private final Runnable sleepTick = new Runnable() {
+        @Override public void run() {
+            if (sleepAt == 0) return;
+            long left = sleepAt - System.currentTimeMillis();
+            if (left <= 0) {
+                sleepAt = 0;
+                host.command(cmd("pause"));
+                paused = true;
+                updatePlayIcon();
+                toast("Sleep timer: paused");
+                setControlsShown(true);
+            } else {
+                ui.postDelayed(this, Math.min(30000, left));
+            }
+            updateSleepLabel();
+        }
+    };
+
+    private void updateSleepLabel() {
+        String label = "Sleep";
+        if (sleepAtEnd) label = "Sleep · end of episode";
+        else if (sleepAt > 0) label = "Sleep · " + Math.max(1, (sleepAt - System.currentTimeMillis() + 59999) / 60000) + "m";
+        ((TextView) btnSleep.getChildAt(1)).setText(label);
+    }
+
+    private void showSleepPanel() {
+        LinearLayout list = openPanel("Sleep timer");
+        boolean off = sleepAt == 0 && !sleepAtEnd;
+        addRow(list, "Off", null, off, v -> {
+            sleepAt = 0; sleepAtEnd = false; ui.removeCallbacks(sleepTick); updateSleepLabel(); closePanel();
+        });
+        for (int min : new int[]{15, 30, 45, 60, 90}) {
+            addRow(list, min + " minutes", null, false, v -> {
+                sleepAtEnd = false;
+                sleepAt = System.currentTimeMillis() + min * 60000L;
+                ui.removeCallbacks(sleepTick);
+                ui.postDelayed(sleepTick, 30000);
+                updateSleepLabel();
+                toast("Sleep timer: " + min + " minutes");
+                closePanel();
+            });
+        }
+        addRow(list, "End of this episode", null, sleepAtEnd, v -> {
+            sleepAt = 0; ui.removeCallbacks(sleepTick); sleepAtEnd = true; updateSleepLabel();
+            toast("Sleep timer: end of episode"); closePanel();
+        });
+    }
+
     private void showSpeedPanel() {
         LinearLayout list = openPanel("Playback speed");
         for (float s : SPEEDS) {
@@ -729,6 +796,7 @@ final class PlayerOverlay extends FrameLayout {
             r.addView(b);
         }
         if (click != null) {
+            remoteFocusable(r, 0);
             r.setOnClickListener(click);
             r.setBackground(selected ? round(0x33E50914, 0) : null);
         }
@@ -758,6 +826,7 @@ final class PlayerOverlay extends FrameLayout {
     private void setControlsShown(boolean show) {
         if (locked || siteMode) show = false;
         controlsShown = show;
+        if (show && tv && active && panel == null && findFocus() == null) post(() -> playPause.requestFocus());
         controls.animate().cancel();
         controls.animate().alpha(show ? 1f : 0f).setDuration(show ? 150 : 250)
                 .withStartAction(() -> { if (controlsShown) controls.setVisibility(active ? VISIBLE : GONE); })
@@ -853,6 +922,7 @@ final class PlayerOverlay extends FrameLayout {
         f.setContentDescription(forward ? "Forward 10 seconds" : "Back 10 seconds");
         f.setOnClickListener(v -> { seekBy(forward ? 10 : -10); scheduleHide(); });
         f.setPadding(dp(6), dp(6), dp(6), dp(6));
+        remoteFocusable(f, dp(32));
         return f;
     }
 
@@ -874,6 +944,7 @@ final class PlayerOverlay extends FrameLayout {
         b.setPadding(dp(12), dp(12), dp(12), dp(12));
         b.setOnClickListener(v -> { l.onClick(v); scheduleHide(); });
         b.setLayoutParams(new LinearLayout.LayoutParams(dp(48), dp(48)));
+        remoteFocusable(b, dp(24));
         return b;
     }
 
@@ -891,7 +962,74 @@ final class PlayerOverlay extends FrameLayout {
         b.addView(t);
         b.setContentDescription(label);
         b.setOnClickListener(v -> { l.onClick(v); scheduleHide(); });
+        remoteFocusable(b, dp(8));
         return b;
+    }
+
+    /** Remote/keyboard focus: highlight + slight grow, like TV apps. */
+    private void remoteFocusable(View v, int radius) {
+        v.setFocusable(true);
+        if (v.getBackground() == null) {
+            StateListDrawable bg = new StateListDrawable();
+            bg.addState(new int[]{android.R.attr.state_focused}, round(0x40FFFFFF, radius));
+            bg.addState(new int[]{}, round(0x00000000, radius));
+            v.setBackground(bg);
+        }
+        v.setOnFocusChangeListener((x, has) -> {
+            x.animate().scaleX(has ? 1.1f : 1f).scaleY(has ? 1.1f : 1f).setDuration(120).start();
+            if (has) scheduleHide();
+        });
+    }
+
+    /**
+     * Remote keys (TV, or a keyboard on phones). Returns true when consumed.
+     * Hidden controls: OK/Play toggles, ◀ ▶ seek 10 s, ▲ ▼ show controls.
+     * Visible controls: normal focus navigation between the buttons.
+     */
+    boolean onKey(KeyEvent e) {
+        if (!active || siteMode || inPip) return false;
+        int k = e.getKeyCode();
+        if (e.getAction() != KeyEvent.ACTION_DOWN) {
+            return k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER
+                    || k == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE;
+        }
+        switch (k) {
+            case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
+            case KeyEvent.KEYCODE_MEDIA_PLAY:
+            case KeyEvent.KEYCODE_MEDIA_PAUSE:
+                togglePlay();
+                setControlsShown(true);
+                return true;
+            case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD:
+                doubleTapSeek(10);
+                return true;
+            case KeyEvent.KEYCODE_MEDIA_REWIND:
+                doubleTapSeek(-10);
+                return true;
+        }
+        if (locked) { flashUnlock(); return true; }
+        if (panel != null || controlsShown) {
+            scheduleHide();
+            return false; // let Android move focus / click the focused button
+        }
+        switch (k) {
+            case KeyEvent.KEYCODE_DPAD_LEFT:
+                doubleTapSeek(-10);
+                return true;
+            case KeyEvent.KEYCODE_DPAD_RIGHT:
+                doubleTapSeek(10);
+                return true;
+            case KeyEvent.KEYCODE_DPAD_CENTER:
+            case KeyEvent.KEYCODE_ENTER:
+                togglePlay();
+                setControlsShown(true);
+                return true;
+            case KeyEvent.KEYCODE_DPAD_UP:
+            case KeyEvent.KEYCODE_DPAD_DOWN:
+                setControlsShown(true);
+                return true;
+        }
+        return false;
     }
 
     private LinearLayout row() {

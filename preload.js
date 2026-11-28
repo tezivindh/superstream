@@ -175,6 +175,14 @@ contextBridge.exposeInMainWorld("electron", {
   downloadAndInstallUpdate: (args) =>
     ipcRenderer.invoke("download-and-install-update", args),
   cancelUpdate: () => ipcRenderer.invoke("cancel-update"),
+  // Watch Together invite links
+  getLaunchLink: () => ipcRenderer.invoke("get-launch-link"),
+  onDeepLink: (cb) => {
+    const h = (_e, url) => cb(url);
+    ipcRenderer.on("deep-link", h);
+    return h;
+  },
+  offDeepLink: (h) => ipcRenderer.removeListener("deep-link", h),
   onUpdateProgress: (cb) => {
     const h = (_, data) => cb(data);
     ipcRenderer.on("update-progress", h);

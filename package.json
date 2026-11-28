@@ -1,6 +1,6 @@
 {
   "name": "superstream",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "description": "Superstream",
   "author": {
     "name": "tezivindh"
@@ -29,11 +29,14 @@
     "@capacitor/app": "^8.1.2",
     "@capacitor/browser": "^8.0.5",
     "@capacitor/core": "^8.6.3",
+    "@capacitor/filesystem": "8.1.6",
     "@capacitor/local-notifications": "^8.3.1",
     "@capacitor/preferences": "^8.0.1",
+    "@capacitor/share": "8.0.3",
     "approve": "^0.0.12",
     "hls.js": "1.5.17",
     "i18next": "^25.0.0",
+    "qrcode-generator": "2.0.4",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
     "react-i18next": "^15.0.0",

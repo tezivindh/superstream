@@ -15,11 +15,8 @@ export const NATIVE_PLAYER_KEY = "nativePlayer";
 // { [sourceId]: { maxHeight, ts } } learned while playing
 export const QUALITY_PROBE_KEY = "qualityProbe";
 
-/** "4K" / "2K" / "HD" for a server whose stream has been seen, else null. */
-export function qualityBadge(sourceId) {
-  const h = (storage.get(QUALITY_PROBE_KEY) || {})[sourceId]?.maxHeight || 0;
-  return h >= 2000 ? "4K" : h >= 1400 ? "2K" : h >= 700 ? "HD" : null;
-}
+import { qualityBadge, rankServers, serverBadges } from "../utils/serverScore";
+export { qualityBadge };
 
 /** Seek the playing video. Android: straight to the frame that owns it. */
 export function seekVideo(wv, t) {
@@ -90,8 +87,18 @@ export function useNativePlayerControls({
   // Servers get a 4K / 2K / HD badge once their stream has been seen.
   const fullMeta = {
     nativePlayer: storage.get(NATIVE_PLAYER_KEY) !== false,
+    // built-in player preferences (Settings → Playback / Subtitles)
+    defaultQuality: storage.get("defaultQuality") || "auto",
+    subSize: storage.get("subSize") || "m",
+    subColor: storage.get("subColor") || "white",
+    subBackground: storage.get("subBackground") ?? true,
+    subAuto: !!storage.get("subAuto"),
+    subLang: storage.get("subtitleLang") || (navigator.language || "en").slice(0, 2),
     ...meta,
-    sources: meta?.sources?.map((s) => ({ ...s, badge: qualityBadge(s.id) })),
+    sources: (() => {
+      const b = serverBadges((meta?.sources || []).map((s) => s.id));
+      return meta?.sources?.map((s) => ({ ...s, badge: b[s.id] }));
+    })(),
   };
   const metaJson = JSON.stringify(fullMeta);
   useEffect(() => {
@@ -122,7 +129,9 @@ export function useNativePlayerControls({
         tried.current.add(cur);
         const label = (id) => list.find((s) => s.id === id)?.label || id;
         const start = Math.max(0, list.findIndex((s) => s.id === cur));
-        const ordered = [...list.slice(start + 1), ...list.slice(0, start)];
+        // try the servers that work best on this device first
+        const ordered = rankServers([...list.slice(start + 1), ...list.slice(0, start)].map((s) => s.id))
+          .map((id) => list.find((s) => s.id === id));
         const next = ordered.find((s) => !tried.current.has(s.id));
         if (!next) {
           StreamPlayer.showMessage({

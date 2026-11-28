@@ -2,10 +2,44 @@
 
 const PREFIX = "superstream_";
 
+// ── Profiles ──────────────────────────────────────────────────────────────────
+// Keys that belong to a person (Netflix-style profiles). With a profile active
+// they're stored as superstream_p_<profileId>_<key>; everything else (API
+// token, caches, server and device settings) stays shared by the device.
+export const PROFILE_KEYS = new Set([
+  "history", "progress", "watched", "saved", "savedOrder", "searchHistory",
+  "historyEnabled", "librarySort", "homeRowOrder", "homeRowVisible",
+  "homeViewMode", "startPage", "playerSource", "hianimeDubMode",
+  "introSkipMode", "autoplayNextEnabled", "autoplayNextDuration",
+  "autoplayNextLayout", "subtitleLang", "subtitleDownload", "ageLimit",
+  "ratingCountry", "watchedThreshold", "episodeReleaseCache",
+  "notifyNewEpisode", "sourceFailoverCache", "accentColor", "accentInPlayer",
+  "theme", "customThemeVars", "fontSize", "compactMode", "reduceAnimations",
+  "tmdbLang", "uiLang", "defaultQuality", "trailerPreview", "subSize",
+  "subColor", "subBackground", "subAuto", "episodeReminders",
+]);
+const PROFILE_PREFIXES = ["dlTime_"]; // dynamic per-title resume positions
+export const ACTIVE_PROFILE_KEY = PREFIX + "activeProfile";
+
+export const isProfileKey = (key) =>
+  PROFILE_KEYS.has(key) || PROFILE_PREFIXES.some((p) => key.startsWith(p));
+
+/** Full localStorage key for a storage key (profile-aware). */
+export function storageKey(key) {
+  if (isProfileKey(key)) {
+    let id = null;
+    try {
+      id = localStorage.getItem(ACTIVE_PROFILE_KEY);
+    } catch {}
+    if (id) return `${PREFIX}p_${id}_${key}`;
+  }
+  return PREFIX + key;
+}
+
 export const storage = {
   get(key) {
     try {
-      let raw = localStorage.getItem(PREFIX + key);
+      let raw = localStorage.getItem(storageKey(key));
       // Legacy AllManga → HiAnime migration (settings saved by older versions)
       if (!raw && key === "hianimeDubMode") {
         raw = localStorage.getItem(PREFIX + "allmangaDubMode");
@@ -19,12 +53,12 @@ export const storage = {
   },
   set(key, value) {
     try {
-      localStorage.setItem(PREFIX + key, JSON.stringify(value));
+      localStorage.setItem(storageKey(key), JSON.stringify(value));
     } catch {}
   },
   remove(key) {
     try {
-      localStorage.removeItem(PREFIX + key);
+      localStorage.removeItem(storageKey(key));
     } catch {}
   },
   // Remove all superstream_ keys (used by reset)
@@ -84,6 +118,7 @@ export const STORAGE_KEYS = {
   // Intro skip (anime only, HiAnime source)
   // Values: "off" | "auto" | "manual"
   INTRO_SKIP_MODE: "introSkipMode",
+  UI_LANG: "uiLang", // interface language (was missing -> saved as "undefined")
   // Autoplay next preferences
   AUTOPLAY_NEXT_ENABLED: "autoplayNextEnabled",
   AUTOPLAY_NEXT_DURATION: "autoplayNextDuration",
@@ -201,6 +236,6 @@ export async function clearAppCaches() {
   localStorage.removeItem("superstream_episodeGroupCache");
   localStorage.removeItem("superstream_aniskipCache");
   for (const key of Object.keys(localStorage)) {
-    if (key.startsWith("dlDur_")) localStorage.removeItem(key);
+    if (key.startsWith(PREFIX + "dlDur_")) localStorage.removeItem(key);
   }
 }

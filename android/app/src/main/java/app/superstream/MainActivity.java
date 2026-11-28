@@ -18,6 +18,7 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(StreamPlayerPlugin.class);
         registerPlugin(app.superstream.update.AppUpdaterPlugin.class);
+        registerPlugin(app.superstream.speech.SpeechPlugin.class);
         super.onCreate(savedInstanceState);
 
         // App UI requests (TMDB API, images, ...) get the ISP-DNS bypass too.
@@ -44,6 +45,13 @@ public class MainActivity extends BridgeActivity {
             PictureInPictureParams p = StreamPlayerPlugin.pipParams();
             if (p != null) enterPictureInPictureMode(p);
         } catch (Exception ignored) {}
+    }
+
+    // TV remote / keyboard: the player's controls get keys first.
+    @Override
+    public boolean dispatchKeyEvent(android.view.KeyEvent event) {
+        if (StreamPlayerPlugin.onKey(event)) return true;
+        return super.dispatchKeyEvent(event);
     }
 
     @Override

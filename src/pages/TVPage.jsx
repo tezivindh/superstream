@@ -42,7 +42,6 @@ import {
 import {
   BookmarkIcon,
   BookmarkFillIcon,
-  BackIcon,
   StarIcon,
   PlayIcon,
   TVIcon,
@@ -89,6 +88,16 @@ import HiAnimeLoader from "../components/HiAnimeLoader";
 import PlayerView from "../components/PlayerView";
 import { capabilities, isAndroid, isTV } from "../platform";
 import AndroidSourcePicker from "../components/AndroidSourcePicker";
+import {
+  IconAction,
+  MoreMenu,
+  MoreLikeThis,
+  DetailTabs,
+} from "../components/nf/DetailBits";
+import { openWatchTogether, PeopleIcon } from "../components/WatchTogether";
+import { useWatchSync } from "../platform/useWatchSync";
+import { useServerScore } from "../platform/useServerScore";
+import { pickBestServer } from "../utils/serverScore";
 import {
   useNativePlayerControls,
   seekVideo,
@@ -439,7 +448,6 @@ export default function TVPage({
   onHistory,
   progress,
   saveProgress,
-  onBack,
   onSettings,
   onDownloadStarted,
   watched,
@@ -448,6 +456,7 @@ export default function TVPage({
   downloads,
   onGoToDownloads,
   onEpisodeChange,
+  onSelect,
 }) {
   const { t } = useTranslation();
   const [details, setDetails] = useState(null);
@@ -463,12 +472,19 @@ export default function TVPage({
   const [showDownload, setShowDownload] = useState(false);
   const [trailerKey, setTrailerKey] = useState(null);
   const [showTrailer, setShowTrailer] = useState(false);
+  const [detailTab, setDetailTab] = useState("episodes"); // episodes | more
   const [showCast, setShowCast] = useState(false);
   const credits = useCredits("tv", item.id, apiKey);
   const [m3u8Url, setM3u8Url] = useState(null);
   const [interceptedSubs, setInterceptedSubs] = useState([]);
   const [playerSource, setPlayerSource] = useState(
-    () => storage.get("playerSource") || NON_ANIME_DEFAULT_SOURCE,
+    // smart pick: what worked for this show / works best on this device
+    () =>
+      pickBestServer(
+        `tv_${item.id}`,
+        PLAYER_SOURCES.filter((s) => !s.async && !s.tag && s.tvUrl && !s.movieOnly).map((s) => s.id),
+        storage.get("playerSource") || NON_ANIME_DEFAULT_SOURCE,
+      ),
   );
   // Accent colour + subtitle lang come from App-level state (via props),
   // so they are always fresh after Settings save without any extra storage reads.
@@ -1794,6 +1810,23 @@ export default function TVPage({
     },
   });
 
+  // Smart server pick: learn whether this server plays
+  useServerScore({ playing, source: playerSource, titleKey: `tv_${item.id}`, webviewRef });
+
+  // Watch Together: keep this episode in sync with the room
+  useWatchSync({
+    playing,
+    contentKey: currentProgressKey,
+    content: {
+      title,
+      type: "tv",
+      id: item.id,
+      season: selectedSeason,
+      episode: selectedEp?.episode_number ?? null,
+    },
+    webviewRef,
+  });
+
   const autoplayNextLayout =
     storage.get(STORAGE_KEYS.AUTOPLAY_NEXT_LAYOUT) || "right";
 
@@ -1941,11 +1974,11 @@ export default function TVPage({
                   </div>
                 )}
                 <p className="detail-overview">{displayOverview}</p>
-                <div className="detail-actions">
-                  {isAndroid && !restricted && tvPlayTarget && (
+                <div className="detail-actions nf-detail-actions">
+                  {!restricted && tvPlayTarget && (
                     <button
                       ref={playBtnRef}
-                      className="btn btn-primary"
+                      className="btn btn-primary nf-play-wide"
                       onClick={() => playEpisode(tvPlayTarget.ep)}
                     >
                       <PlayIcon />{" "}
@@ -1961,36 +1994,38 @@ export default function TVPage({
                       onPick={pickSource}
                     />
                   )}
-                  {trailerKey &&
-                    (restricted ? (
-                      <button
-                        className="btn btn-secondary btn-restricted"
-                        disabled
-                        title={t("tv.ageRestrictedRatingSetting")}
-                      >
-                        🔒 {t("tv.trailer")}
-                      </button>
-                    ) : (
-                      <button
-                        className="btn btn-secondary"
+                  <div className="nf-icon-actions">
+                    <IconAction
+                      icon={isSaved ? <BookmarkFillIcon /> : <BookmarkIcon />}
+                      label={isSaved ? "In My List" : "My List"}
+                      active={isSaved}
+                      onClick={onSave}
+                    />
+                    {trailerKey && (
+                      <IconAction
+                        icon={<TrailerIcon />}
+                        label={t("tv.trailer")}
+                        disabled={restricted}
+                        title={restricted ? t("tv.ageRestrictedRatingSetting") : undefined}
                         onClick={() => setShowTrailer(true)}
-                      >
-                        <TrailerIcon /> {t("tv.trailer")}
-                      </button>
-                    ))}
-                  <button
-                    className="btn btn-secondary"
-                    onClick={() => setShowCast(true)}
-                  >
-                    <CastIcon /> {t("tv.cast")}
-                  </button>
-                  <button className="btn btn-secondary" onClick={onSave}>
-                    {isSaved ? <BookmarkFillIcon /> : <BookmarkIcon />}
-                    {isSaved ? t("tv.saved") : t("common.save")}
-                  </button>
-                  <button className="btn btn-ghost" onClick={onBack}>
-                    <BackIcon /> {t("tv.back")}
-                  </button>
+                      />
+                    )}
+                    <IconAction
+                      icon={<PeopleIcon />}
+                      label="Watch Together"
+                      onClick={openWatchTogether}
+                    />
+                    <MoreMenu
+                      title={title}
+                      items={[
+                        {
+                          label: t("tv.cast"),
+                          icon: <CastIcon />,
+                          onClick: () => setShowCast(true),
+                        },
+                      ]}
+                    />
+                  </div>
                 </div>
               </div>
             </div>
@@ -2726,8 +2761,24 @@ export default function TVPage({
             </div>
           )}
 
-          <div className="section">
-            <div className="section-title">{t("tv.episodes.title")}</div>
+          <div className="section nf-episodes-section">
+            <DetailTabs
+              tabs={[
+                ["episodes", t("tv.episodes.title")],
+                ["more", "More Like This"],
+              ]}
+              value={detailTab}
+              onChange={setDetailTab}
+            />
+            {detailTab === "more" ? (
+              <MoreLikeThis
+                type="tv"
+                id={item.id}
+                apiKey={apiKey}
+                onSelect={onSelect}
+              />
+            ) : (
+            <>
             {seasons.length > 0 && (
               <div className="season-selector">
                 {seasons.map((s) => {
@@ -2811,6 +2862,8 @@ export default function TVPage({
                   })}
                 </div>
               )}
+            </>
+            )}
           </div>
         </>
       )}
@@ -3013,7 +3066,23 @@ const EpisodeCard = memo(function EpisodeCard({
             </span>
           )}
         </div>
-        <div className="episode-name">{ep.name}</div>
+        <div className="episode-name">
+          {ep.name}
+          {ep.runtime > 0 && <span className="episode-runtime">{ep.runtime}m</span>}
+        </div>
+        {!restricted && !epUnreleased && (
+          <button
+            className="episode-more-btn"
+            aria-label={`Options for episode ${ep.episode_number}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              const r = e.currentTarget.getBoundingClientRect();
+              onContextMenu({ x: Math.max(8, r.right - 200), y: r.bottom + 4, pk });
+            }}
+          >
+            ⋮
+          </button>
+        )}
         <EpisodeDesc overview={ep.overview} episodeName={ep.name} />
         {!epWatched && epPct > 0 && (
           <div className="episode-progress-bar">

@@ -33,7 +33,6 @@ import {
   PlayIcon,
   BookmarkIcon,
   BookmarkFillIcon,
-  BackIcon,
   StarIcon,
   FilmIcon,
   DownloadIcon,
@@ -81,6 +80,15 @@ import PlayerView from "../components/PlayerView";
 import { capabilities, isAndroid, isTV } from "../platform";
 import AndroidSourcePicker from "../components/AndroidSourcePicker";
 import {
+  IconAction,
+  MoreMenu,
+  MoreLikeThis,
+} from "../components/nf/DetailBits";
+import { openWatchTogether, PeopleIcon } from "../components/WatchTogether";
+import { useWatchSync } from "../platform/useWatchSync";
+import { useServerScore } from "../platform/useServerScore";
+import { pickBestServer } from "../utils/serverScore";
+import {
   useNativePlayerControls,
   seekVideo,
   saveFinalProgress,
@@ -105,7 +113,6 @@ export default function MoviePage({
   onHistory,
   progress,
   saveProgress,
-  onBack,
   onSettings,
   onDownloadStarted,
   watched,
@@ -127,7 +134,13 @@ export default function MoviePage({
   const [m3u8Url, setM3u8Url] = useState(null);
   const [interceptedSubs, setInterceptedSubs] = useState([]);
   const [playerSource, setPlayerSource] = useState(
-    () => storage.get("playerSource") || NON_ANIME_DEFAULT_SOURCE,
+    // smart pick: what worked for this title / works best on this device
+    () =>
+      pickBestServer(
+        `movie_${item.id}`,
+        PLAYER_SOURCES.filter((s) => !s.async && !s.tag).map((s) => s.id),
+        storage.get("playerSource") || NON_ANIME_DEFAULT_SOURCE,
+      ),
   );
 
   // Accent colour + subtitle lang come from App-level state (via props),
@@ -772,6 +785,17 @@ export default function MoviePage({
     },
   });
 
+  // Smart server pick: learn whether this server plays
+  useServerScore({ playing, source: playerSource, titleKey: `movie_${item.id}`, webviewRef });
+
+  // Watch Together: keep this movie in sync with the room
+  useWatchSync({
+    playing,
+    contentKey: progressKey,
+    content: { title, type: "movie", id: item.id },
+    webviewRef,
+  });
+
   // TV: the main Play/Resume button has remote focus on the details screen
   const playBtnRef = useRef(null);
   useEffect(() => {
@@ -958,7 +982,7 @@ export default function MoviePage({
                 </span>
               </div>
             )}
-            <div className="detail-actions">
+            <div className="detail-actions nf-detail-actions">
               {isUnreleased ? (
                 <button
                   className="btn btn-primary btn-restricted"
@@ -978,7 +1002,7 @@ export default function MoviePage({
               ) : (
                 <button
                   ref={playBtnRef}
-                  className="btn btn-primary"
+                  className="btn btn-primary nf-play-wide"
                   onClick={handlePlay}
                 >
                   <PlayIcon />{" "}
@@ -999,66 +1023,59 @@ export default function MoviePage({
                   onPick={pickSource}
                 />
               )}
-              {trailerKey &&
-                (restricted ? (
-                  <button
-                    className="btn btn-secondary btn-restricted"
-                    disabled
-                    title={t("movie.restrictedTitle")}
-                  >
-                    {t("movie.trailerRestricted")}
-                  </button>
-                ) : (
-                  <button
-                    className="btn btn-secondary"
+              <div className="nf-icon-actions">
+                <IconAction
+                  icon={isSaved ? <BookmarkFillIcon /> : <BookmarkIcon />}
+                  label={isSaved ? "In My List" : "My List"}
+                  active={isSaved}
+                  onClick={onSave}
+                />
+                {trailerKey && (
+                  <IconAction
+                    icon={<TrailerIcon />}
+                    label={t("movie.trailer")}
+                    disabled={restricted}
+                    title={restricted ? t("movie.restrictedTitle") : undefined}
                     onClick={() => setShowTrailer(true)}
-                  >
-                    <TrailerIcon /> {t("movie.trailer")}
-                  </button>
-                ))}
-              <button
-                className="btn btn-secondary"
-                onClick={() => setShowCast(true)}
-              >
-                <CastIcon /> {t("movie.cast")}
-              </button>
-              <button className="btn btn-secondary" onClick={onSave}>
-                {isSaved ? <BookmarkFillIcon /> : <BookmarkIcon />}
-                {isSaved ? t("movie.saved") : t("movie.save")}
-              </button>
-              {!isUnreleased &&
-                (isWatched ? (
-                  <button
-                    className="btn btn-ghost watched-btn"
-                    onClick={() => onMarkUnwatched?.(progressKey)}
-                  >
-                    <WatchedIcon size={16} /> {t("movie.watched")}
-                  </button>
-                ) : (
-                  <>
-                    <button
-                      className="btn btn-ghost"
-                      onClick={() => onMarkWatched?.(progressKey)}
-                    >
-                      {t("movie.markWatched")}
-                    </button>
-                    {hasProgress && (
-                      <button
-                        className="btn btn-ghost"
-                        style={{ fontSize: 13 }}
-                        onClick={() => {
+                  />
+                )}
+                {!isUnreleased && (
+                  <IconAction
+                    icon={<WatchedIcon size={22} />}
+                    label={isWatched ? t("movie.watched") : t("movie.markWatched")}
+                    active={isWatched}
+                    onClick={() =>
+                      isWatched
+                        ? onMarkUnwatched?.(progressKey)
+                        : onMarkWatched?.(progressKey)
+                    }
+                  />
+                )}
+                <IconAction
+                  icon={<PeopleIcon />}
+                  label="Watch Together"
+                  onClick={openWatchTogether}
+                />
+                <MoreMenu
+                  title={title}
+                  items={[
+                    {
+                      label: t("movie.cast"),
+                      icon: <CastIcon />,
+                      onClick: () => setShowCast(true),
+                    },
+                    hasProgress &&
+                      !isWatched && {
+                        label: "Reset progress",
+                        danger: true,
+                        onClick: () => {
                           saveProgress(progressKey, 0);
                           storage.set("dlTime_" + progressKey, null);
-                        }}
-                      >
-                        {t("movie.notStarted")}
-                      </button>
-                    )}
-                  </>
-                ))}
-              <button className="btn btn-ghost" onClick={onBack}>
-                <BackIcon /> {t("movie.back")}
-              </button>
+                        },
+                      },
+                  ]}
+                />
+              </div>
             </div>
           </div>
         </div>
@@ -1471,6 +1488,18 @@ export default function MoviePage({
             })}
           </div>
         </div>
+      )}
+
+      {onSelect && (
+        <section className="section nf-more-section">
+          <h2 className="nf-section-heading">More Like This</h2>
+          <MoreLikeThis
+            type="movie"
+            id={item.id}
+            apiKey={apiKey}
+            onSelect={onSelect}
+          />
+        </section>
       )}
 
       {showTrailer && trailerKey && (

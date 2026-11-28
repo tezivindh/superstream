@@ -6,7 +6,6 @@
     "series": "Series"
   },
   "sidebar": {
-    "back": "Back (Ctrl+Z)",
     "search": "Search",
     "home": "Home",
     "library": "Library & History",
@@ -125,7 +124,7 @@
       "subtitle": "App configuration for Superstream"
     },
     "nav": {
-      "updates": "Updates & API",
+      "updates": "General",
       "content": "Age Rating",
       "playback": "Playback",
       "subtitles": "Subtitles",
@@ -135,7 +134,10 @@
       "interface": "Interface",
       "library": "Library",
       "backup": "Backup",
-      "storage": "Storage & Data"
+      "storage": "Storage & Data",
+      "watchTogether": "Watch Together",
+      "about": "About",
+      "profiles": "Profiles"
     },
     "topBar": {
       "searchPlaceholder": "Search on this page…",
@@ -233,7 +235,7 @@
       "left": "Left Side",
       "right": "Right Side",
       "introTitle": "Anime Intro Skip",
-      "introDesc": "Uses <hl>AniSkip</hl> to detect and skip opening/ending segments. Only active for animes and when using <hl>HiAnime</hl> as source.",
+      "introDesc": "Uses <hl>AniSkip</hl> to detect and skip opening/ending segments in anime. On Windows it works with the <hl>HiAnime</hl> source; on Android with every server.",
       "introOff": "Off",
       "introOffDesc": "Intro skip is disabled.",
       "introAuto": "Auto Skip",
@@ -828,7 +830,6 @@
     "openSearch": "Open search",
     "searchOnPage": "Search on a page",
     "closeSearch": "Close search / modal",
-    "navigateBack": "Navigate back",
     "reloadApp": "Reload app",
     "showOverview": "Show this shortcuts overview",
     "controller": "Controller",

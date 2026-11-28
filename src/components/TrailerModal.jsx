@@ -3,25 +3,13 @@ import { CloseIcon, ExternalLinkIcon } from "./Icons";
 import { storage } from "../utils/storage";
 import PlayerView from "./PlayerView";
 
-export const DEFAULT_INVIDIOUS_BASE = "https://inv.nadeko.net";
-
-const FALLBACK_INSTANCES = [
-  "https://invidious.privacyredirect.com",
-  "https://inv.tux.pizza",
-  "https://yt.cdaut.de",
-  "https://invidious.lunar.icu",
-  "https://invidious.protokolla.fi",
-  "https://invidious.nerdvpn.de",
-  "https://iv.melmac.space",
-  "https://invidious.perennialte.ch",
-];
-
-export function getInvidiousBase() {
-  return (storage.get("invidiousBase") || DEFAULT_INVIDIOUS_BASE).replace(
-    /\/$/,
-    "",
-  );
-}
+// Instance list + helpers live in utils/invidious.js (also used by previews)
+import {
+  DEFAULT_INVIDIOUS_BASE,
+  FALLBACK_INSTANCES,
+  getInvidiousBase,
+} from "../utils/invidious";
+export { DEFAULT_INVIDIOUS_BASE, getInvidiousBase };
 
 const DETECT_BOT_JS = `
 (function() {

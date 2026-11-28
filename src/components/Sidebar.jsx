@@ -10,10 +10,11 @@ import {
   SettingsIcon,
   DownloadsQueueIcon,
   QuitIcon,
-  BackIcon,
   HelpIcon,
 } from "./Icons";
 import { capabilities, MOD_KEY } from "../platform";
+import { ProfileAvatar } from "./ProfilePicker";
+import { getActiveProfile } from "../utils/profiles";
 
 export default function Sidebar({
   page,
@@ -23,8 +24,6 @@ export default function Sidebar({
   activeDownloads,
   onReorderSaved,
   onRemoveSaved,
-  canGoBack,
-  onBack,
   onShowShortcuts,
 }) {
   const [dragOver, setDragOver] = useState(null);
@@ -113,10 +112,12 @@ export default function Sidebar({
         {seasonalEvent && seasonalEvent.render()}
       </div>
 
-      {canGoBack && (
-        <SideBtn onClick={onBack} icon={<BackIcon />} label="Back (Ctrl+Z)" />
-      )}
 
+      <SideBtn
+        onClick={() => window.dispatchEvent(new Event("superstream:profiles-open"))}
+        icon={<ProfileAvatar profile={getActiveProfile()} size={30} />}
+        label={`Profile: ${getActiveProfile()?.name || "Switch"}`}
+      />
       <SideBtn onClick={onSearch} icon={<SearchIcon />} label={`Search  (${MOD_KEY}F)`} />
       <SideBtn
         active={page === "home"}

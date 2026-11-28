@@ -26,6 +26,9 @@ if (isAndroidRuntime && !window.electron) {
     const { tv } = await StreamPlayer.getDeviceInfo();
     if (tv) document.documentElement.classList.add("tv");
   } catch {}
+  // Phones/tablets get the touch layout (netflix.css html.phone rules)
+  if (!document.documentElement.classList.contains("tv"))
+    document.documentElement.classList.add("phone");
 
   const appInfo = await App.getInfo().catch(() => ({ version: "0.0.0" }));
 
@@ -206,7 +209,6 @@ if (isAndroidRuntime && !window.electron) {
     resolveHiAnime: unavailable,
     windowIsMaximized: async () => false,
     getPipWebContentsId: async () => null,
-    detectUpdateFormat: async () => null,
   };
 
   // Anything not listed: on*/off* are no-op listeners, everything else is an

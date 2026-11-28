@@ -2,6 +2,7 @@
 // (the desktop picks it inside the inline player, which Android doesn't show).
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { serverBadges } from "../utils/serverScore";
 import { setGamepadFocus } from "../utils/gamepadSpatialNav";
 import { isTV } from "../platform";
 
@@ -25,10 +26,13 @@ export default function AndroidSourcePicker({ sources, value, onPick }) {
     <>
       <button
         ref={triggerRef}
-        className="btn btn-secondary"
+        className="btn btn-secondary nf-server-btn"
         onClick={() => setOpen(true)}
+        aria-label={`Server: ${current?.label ?? "choose"}`}
       >
-        ⚙ {current?.label ?? "Source"}
+        <span className="nf-server-label">Server</span>
+        <span className="nf-server-name">{current?.label ?? "Choose"}</span>
+        <span aria-hidden="true">▾</span>
       </button>
       {open &&
         createPortal(
@@ -37,8 +41,10 @@ export default function AndroidSourcePicker({ sources, value, onPick }) {
               className="source-sheet__panel"
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="source-sheet__title">Source</div>
-              {sources.map((src) => (
+              <div className="source-sheet__title">Server</div>
+              {(() => {
+                const badges = serverBadges(sources.map((x) => x.id));
+                return sources.map((src) => (
                 <button
                   key={src.id}
                   ref={src.id === value ? activeRef : undefined}
@@ -58,8 +64,10 @@ export default function AndroidSourcePicker({ sources, value, onPick }) {
                   {src.note && (
                     <span className="source-dropdown__note">{src.note}</span>
                   )}
+                  {badges[src.id] && <span className="source-badge">{badges[src.id]}</span>}
                 </button>
-              ))}
+                ));
+              })()}
               <button
                 className="btn btn-ghost source-sheet__close"
                 data-gamepad-close

@@ -329,6 +329,16 @@ function createWindow() {
     },
   );
 
+  // Trailer previews use YouTube's privacy embed, which refuses to play
+  // without a Referer (Error 153). The app loads from file://, so add one.
+  session.defaultSession.webRequest.onBeforeSendHeaders(
+    { urls: ["https://www.youtube-nocookie.com/*"] },
+    (details, callback) => {
+      details.requestHeaders["Referer"] = "https://www.youtube-nocookie.com/";
+      callback({ requestHeaders: details.requestHeaders });
+    },
+  );
+
   // -- Lazy session setup ----------------------------------------------------
   // Player/trailer sessions are configured on the first webview attach or
   // when the pop-out window opens, whichever comes first.
@@ -597,16 +607,39 @@ ipcMain.handle("popout-window-is-maximized", () => {
 });
 
 // -- Single-instance lock ------------------------------------------------------
+// Watch Together invite links (app.superstream://join/CODE)
+const DEEP_LINK_SCHEME = "app.superstream";
+const findDeepLink = (argv = []) => argv.find((a) => typeof a === "string" && a.startsWith(DEEP_LINK_SCHEME + "://")) || null;
+let pendingDeepLink = findDeepLink(process.argv);
+if (process.defaultApp && process.argv.length >= 2) {
+  app.setAsDefaultProtocolClient(DEEP_LINK_SCHEME, process.execPath, [path.resolve(process.argv[1])]);
+} else {
+  app.setAsDefaultProtocolClient(DEEP_LINK_SCHEME);
+}
+ipcMain.handle("get-launch-link", () => {
+  const l = pendingDeepLink;
+  pendingDeepLink = null;
+  return l;
+});
+
 const gotTheLock = app.requestSingleInstanceLock();
 
 if (!gotTheLock) {
   app.quit();
 } else {
-  app.on("second-instance", () => {
+  app.on("second-instance", (_event, argv) => {
     if (mainWindow) {
       if (mainWindow.isMinimized()) mainWindow.restore();
       mainWindow.focus();
+      const link = findDeepLink(argv);
+      if (link) mainWindow.webContents.send("deep-link", link);
     }
+  });
+  // macOS delivers links this way
+  app.on("open-url", (event, url) => {
+    event.preventDefault();
+    pendingDeepLink = url;
+    mainWindow?.webContents.send("deep-link", url);
   });
 
   app.whenReady().then(() => {

@@ -31,8 +31,10 @@ function isVisible(el) {
   if (el.offsetParent === null && style.position !== "fixed") return false;
   const rect = el.getBoundingClientRect();
   if (rect.width === 0 && rect.height === 0) return false;
-  // Allow a little overscroll so off-screen-but-scrollable items still count.
-  return rect.bottom > -80 && rect.top < window.innerHeight + 80;
+  // Off-screen-but-scrollable items still count (the next Netflix row sits
+  // just below the fold; focusing it scrolls it into view).
+  const margin = window.innerHeight * 0.75;
+  return rect.bottom > -margin && rect.top < window.innerHeight + margin;
 }
 
 const CLICKABLE_CURSORS = new Set(["pointer", "grab"]);
@@ -103,8 +105,11 @@ export function setGamepadFocus(el, { scroll = true } = {}) {
     currentEl.focus?.({ preventScroll: true });
   } catch {}
   if (scroll) {
+    // TV rows: keep the focused row in the middle so the rows above and
+    // below stay visible (10-foot UI); everything else: just bring into view.
+    const row = currentEl.closest?.(".nf-row, .nf-episodes-section .episode-card");
     currentEl.scrollIntoView?.({
-      block: "nearest",
+      block: row ? "center" : "nearest",
       inline: "nearest",
       behavior: "smooth",
     });

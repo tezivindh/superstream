@@ -10,3 +10,6 @@ dist/
 *.jks
 *.keystore
 keystore.properties
+
+# Watch Together relay deps
+server/watch-together/node_modules/

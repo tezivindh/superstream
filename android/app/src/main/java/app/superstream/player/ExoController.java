@@ -25,7 +25,9 @@ import androidx.media3.exoplayer.hls.HlsMediaSource;
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector;
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter;
 import androidx.media3.ui.AspectRatioFrameLayout;
+import androidx.media3.ui.CaptionStyleCompat;
 import androidx.media3.ui.PlayerView;
+import androidx.media3.ui.SubtitleView;
 import app.superstream.net.NetBypass;
 import java.util.ArrayList;
 import java.util.List;
@@ -60,6 +62,8 @@ final class ExoController {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private boolean released;
     private boolean everReady;
+    private boolean autoSubsTried;
+    private String autoSubLang;   // e.g. "en"; null = don't auto-enable
 
     ExoController(Context ctx, String url, Map<String, String> headers, double startAt, Listener l) {
         this.listener = l;
@@ -113,11 +117,63 @@ final class ExoController {
 
             @Override
             public void onTracksChanged(@NonNull Tracks tracks) {
+                maybeAutoSubtitles(tracks);
                 listener.onTracks(trackInfo());
             }
         });
         player.prepare();
         ui.post(tick);
+    }
+
+    /**
+     * Settings from the app: {defaultQuality: auto|best|saver,
+     * subSize: s|m|l|xl, subColor: white|yellow, subBackground: bool,
+     * subAuto: bool, subLang: "en"}.
+     */
+    void applyPrefs(JSONObject m) {
+        if (released || m == null) return;
+        // quality
+        androidx.media3.common.TrackSelectionParameters.Builder p = player.getTrackSelectionParameters().buildUpon();
+        String q = m.optString("defaultQuality", "auto");
+        p.setMaxVideoSize(Integer.MAX_VALUE, "saver".equals(q) ? 480 : Integer.MAX_VALUE);
+        p.setForceHighestSupportedBitrate("best".equals(q));
+        player.setTrackSelectionParameters(p.build());
+        // subtitle look
+        SubtitleView sv = view.getSubtitleView();
+        if (sv != null) {
+            int fg = "yellow".equals(m.optString("subColor")) ? 0xFFFFE34D : Color.WHITE;
+            int bg = m.optBoolean("subBackground", true) ? 0x99000000 : Color.TRANSPARENT;
+            sv.setApplyEmbeddedStyles(false);
+            sv.setStyle(new CaptionStyleCompat(fg, bg, Color.TRANSPARENT,
+                    CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW, Color.BLACK, null));
+            float scale = "s".equals(m.optString("subSize")) ? 0.8f
+                    : "l".equals(m.optString("subSize")) ? 1.3f
+                    : "xl".equals(m.optString("subSize")) ? 1.6f : 1f;
+            sv.setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * scale);
+        }
+        autoSubLang = m.optBoolean("subAuto", false) ? m.optString("subLang", "en") : null;
+        maybeAutoSubtitles(player.getCurrentTracks());
+    }
+
+    /** Turn on the first subtitle track in the preferred language, once. */
+    private void maybeAutoSubtitles(Tracks tracks) {
+        if (autoSubsTried || autoSubLang == null || autoSubLang.isEmpty()) return;
+        List<Tracks.Group> groups = tracks.getGroups();
+        boolean anyText = false;
+        for (int g = 0; g < groups.size(); g++) {
+            Tracks.Group grp = groups.get(g);
+            if (grp.getType() != C.TRACK_TYPE_TEXT) continue;
+            anyText = true;
+            for (int t = 0; t < grp.length; t++) {
+                String lang = grp.getTrackFormat(t).language;
+                if (lang != null && lang.toLowerCase(Locale.ROOT).startsWith(autoSubLang.toLowerCase(Locale.ROOT))) {
+                    autoSubsTried = true;
+                    selectTrack("text", g + ":" + t);
+                    return;
+                }
+            }
+        }
+        if (anyText) autoSubsTried = true; // tracks known, none in that language
     }
 
     PlayerView view() {

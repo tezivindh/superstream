@@ -73,7 +73,9 @@ export function useRemoteNav({ onBack, canGoBack, closeTransient }) {
         const active = document.activeElement;
         if (isTextField(active)) {
           active.blur();
-          return;
+          // Phones: Android already closed the keyboard on the previous
+          // press, so this press should close search too. TV: blur only.
+          if (document.documentElement.classList.contains("tv")) return;
         }
         if (dismissActiveOverlay()) return;
         if (cbs.current.closeTransient?.()) return;

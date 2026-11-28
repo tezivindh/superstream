@@ -159,6 +159,16 @@ public class StreamPlayerPlugin extends Plugin {
         return p == null ? null : p.buildPipParams();
     }
 
+    /**
+     * Remote / keyboard keys while the player is open (called from
+     * MainActivity.dispatchKeyEvent, so keys reach the controls no matter
+     * which view holds focus). Returns true when consumed.
+     */
+    public static boolean onKey(android.view.KeyEvent e) {
+        StreamPlayerPlugin p = instance;
+        return p != null && p.webView != null && p.overlay != null && p.overlay.onKey(e);
+    }
+
     public static void onPipModeChanged(boolean pip) {
         StreamPlayerPlugin p = instance;
         if (p == null) return;
@@ -269,6 +279,7 @@ public class StreamPlayerPlugin extends Plugin {
         getActivity().runOnUiThread(() -> {
             meta = m;
             if (overlay != null) overlay.setMeta(m);
+            if (exo != null) exo.applyPrefs(m);
             call.resolve();
         });
     }
@@ -329,7 +340,14 @@ public class StreamPlayerPlugin extends Plugin {
         if (webView != null) return;
         Activity activity = getActivity();
 
-        container = new FrameLayout(activity);
+        // Remote keys reach the controls first (TV / keyboard).
+        container = new FrameLayout(activity) {
+            @Override
+            public boolean dispatchKeyEvent(android.view.KeyEvent e) {
+                if (overlay != null && overlay.onKey(e)) return true;
+                return super.dispatchKeyEvent(e);
+            }
+        };
         container.setBackgroundColor(Color.BLACK);
         container.setKeepScreenOn(true);
 
@@ -365,8 +383,8 @@ public class StreamPlayerPlugin extends Plugin {
         container.addView(webView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // Touch controls on phones/tablets; TV keeps remote-key control only.
-        if (!isTv(activity)) {
+        // Netflix-style controls: touch on phones, remote on TV.
+        {
             overlay = new PlayerOverlay(activity, new PlayerOverlay.Host() {
                 @Override public void command(JSONObject c) { sendCommand(c); }
                 @Override public void back() { closeFromUser(); }
@@ -377,7 +395,7 @@ public class StreamPlayerPlugin extends Plugin {
                 @Override public void selectTrack(String kind, String id) {
                     if (exo != null) exo.selectTrack(kind, id);
                 }
-            });
+            }, isTv(activity));
             overlay.setMeta(meta);
             container.addView(overlay, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -671,6 +689,7 @@ public class StreamPlayerPlugin extends Plugin {
                             }
                         }
                     });
+            exo.applyPrefs(meta);
             int idx = container.indexOfChild(webView) + 1;
             container.addView(exo.view(), idx, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));

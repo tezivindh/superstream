@@ -9,6 +9,12 @@ import { isRestricted } from "../utils/ageRating";
 import { storage } from "../utils/storage";
 import { loadHomeLayout, loadHomeViewMode } from "../utils/homeLayout";
 import { isAndroid } from "../platform";
+import Billboard from "../components/nf/Billboard";
+import NfRow from "../components/nf/NfRow";
+import { BROWSE_GENRES } from "../components/nf/genres";
+import { SuperstreamLogo } from "../components/Icons";
+import { ProfileAvatar } from "../components/ProfilePicker";
+import { getActiveProfile } from "../utils/profiles";
 
 /**
  * Extract up to `count` unique, recently watched items from the user's
@@ -96,6 +102,9 @@ export default function HomePage({
   onMarkUnwatched,
   history,
   apiKey,
+  isSaved,
+  onToggleSave,
+  newEpisodes = [],
 }) {
   const { t } = useTranslation();
   const hero = useMemo(() => {
@@ -119,6 +128,16 @@ export default function HomePage({
   const { order: rowOrder, visible: rowVisible } = layout;
 
   const [viewMode] = useState(() => loadHomeViewMode());
+  // Phone header chips: null = everything, "tv" / "movie" = one kind only
+  const [kind, setKind] = useState(null);
+  const [scrolled, setScrolled] = useState(false);
+  useEffect(() => {
+    const main = document.querySelector(".main");
+    if (!main) return;
+    const onScroll = () => setScrolled(main.scrollTop > 40);
+    main.addEventListener("scroll", onScroll, { passive: true });
+    return () => main.removeEventListener("scroll", onScroll);
+  }, []);
 
   // All items for batch ratings fetch
   const allItems = useMemo(
@@ -300,14 +319,39 @@ export default function HomePage({
         </div>
       )}
 
-      {!offline && loading && (
+      {!offline && loading && viewMode === "list" && (
         <div className="loader">
           <div className="spinner" />
         </div>
       )}
 
-      {/* ── Hero (always first) ── */}
-      {!loading && hero && (
+      {/* ── Netflix layout (default "rows" view) ── */}
+      {viewMode !== "list" && !offline && (
+        <NetflixHome
+          kind={kind}
+          setKind={setKind}
+          scrolled={scrolled}
+          loading={loading}
+          trendingMovieItems={trendingMovieItems}
+          trendingTVItems={trendingTVItems}
+          inProgress={inProgress}
+          recommended={filteredRecommendedItems}
+          topRated={topRatedItems}
+          rowOrder={rowOrder}
+          rowVisible={rowVisible}
+          progress={progress}
+          ratingsMap={enrichedRatingsMap}
+          onSelect={onSelect}
+          isSaved={isSaved}
+          onToggleSave={onToggleSave}
+          newEpisodes={newEpisodes}
+          apiKey={apiKey}
+          t={t}
+        />
+      )}
+
+      {/* ── Classic list view (Settings → Home → list) ── */}
+      {viewMode === "list" && !loading && hero && (
         <div className="hero">
           <div
             className="hero-bg"
@@ -347,7 +391,7 @@ export default function HomePage({
       )}
 
       {/* ── Rows in user-configured order ── */}
-      {rowOrder.map((id) => {
+      {viewMode === "list" && rowOrder.map((id) => {
         if (!rowVisible[id]) return null;
 
         if (id === "continue") {
@@ -518,5 +562,161 @@ export default function HomePage({
         return null;
       })}
     </div>
+  );
+}
+
+// ── Netflix-style home ───────────────────────────────────────────────────────
+const progressKey = (item) =>
+  item.media_type === "movie"
+    ? `movie_${item.id}`
+    : `tv_${item.id}_s${item.season}e${item.episode}`;
+
+function NetflixHome({
+  kind,
+  setKind,
+  scrolled,
+  loading,
+  trendingMovieItems,
+  trendingTVItems,
+  inProgress,
+  recommended,
+  topRated,
+  rowOrder,
+  rowVisible,
+  progress,
+  ratingsMap,
+  onSelect,
+  isSaved,
+  onToggleSave,
+  newEpisodes,
+  apiKey,
+  t,
+}) {
+  const only = (items) =>
+    kind ? items.filter((i) => (i.media_type === "tv" ? "tv" : "movie") === kind) : items;
+
+  const billboard = useMemo(() => {
+    const today = new Date().toISOString().slice(0, 10);
+    const pool =
+      kind === "tv" ? trendingTVItems : kind === "movie" ? trendingMovieItems : [...trendingMovieItems, ...trendingTVItems];
+    return (
+      pool.find(
+        (m) =>
+          m.backdrop_path &&
+          m.poster_path &&
+          (m.release_date || m.first_air_date || "") <= today &&
+          m.vote_average > 0,
+      ) || pool[0]
+    );
+  }, [kind, trendingMovieItems, trendingTVItems]);
+
+  const ratingFor = (item) =>
+    ratingsMap[`${item.media_type === "tv" ? "tv" : "movie"}_${item.id}`] || {};
+  const progressFor = (item) => progress[progressKey(item)] || 0;
+
+  const rows = [];
+  for (const id of rowOrder) {
+    if (!rowVisible[id]) continue;
+    if (id === "continue")
+      rows.push(
+        <NfRow key={id} variant="continue" title={t("home.rows.continue")} items={only(inProgress)} onSelect={onSelect} progressFor={progressFor} ratingFor={ratingFor} />,
+      );
+    else if (id === "newEpisodes")
+      rows.push(
+        <NfRow key={id} title="New Episodes" items={only(newEpisodes || [])} onSelect={onSelect} ratingFor={ratingFor} />,
+      );
+    else if (id === "recommended")
+      rows.push(
+        <NfRow key={id} title={t("home.rows.recommended")} items={only(recommended)} onSelect={onSelect} ratingFor={ratingFor} />,
+      );
+    else if (id === "trendingMovies" && kind !== "tv")
+      rows.push(
+        <NfRow key={id} variant="top10" title="Top 10 Movies This Week" items={trendingMovieItems} onSelect={onSelect} ratingFor={ratingFor} />,
+      );
+    else if (id === "trendingTV" && kind !== "movie")
+      rows.push(
+        <NfRow key={id} variant="top10" title="Top 10 Series This Week" items={trendingTVItems} onSelect={onSelect} ratingFor={ratingFor} />,
+      );
+    else if (id === "topRated")
+      rows.push(
+        <NfRow key={id} title={t("home.rows.topRated")} items={only(topRated)} onSelect={onSelect} ratingFor={ratingFor} />,
+      );
+  }
+
+  return (
+    <>
+      <header className={`nf-topbar${scrolled ? " solid" : ""}`}>
+        <span className="nf-topbar-logo">
+          <SuperstreamLogo />
+        </span>
+        {[
+          ["tv", "TV Shows"],
+          ["movie", "Movies"],
+        ].map(([k, label]) => (
+          <button
+            key={k}
+            className={`nf-topbar-chip${kind === k ? " active" : ""}`}
+            aria-pressed={kind === k}
+            onClick={() => setKind(kind === k ? null : k)}
+          >
+            {label}
+          </button>
+        ))}
+        <button
+          className="nf-topbar-chip"
+          onClick={() => window.dispatchEvent(new CustomEvent("superstream:browse", { detail: { id: "action" } }))}
+        >
+          Categories
+        </button>
+        <button
+          className="nf-topbar-profile"
+          aria-label="Switch profile"
+          onClick={() => window.dispatchEvent(new Event("superstream:profiles-open"))}
+        >
+          <ProfileAvatar profile={getActiveProfile()} size={30} />
+        </button>
+      </header>
+
+      {loading ? (
+        <div aria-busy="true" aria-label={t("app.loading")}>
+          <div className="nf-skeleton-bill" />
+          {[0, 1, 2].map((r) => (
+            <div key={r} className="nf-skeleton-row">
+              {Array.from({ length: 8 }, (_, i) => (
+                <div key={i} className="nf-skeleton-card" />
+              ))}
+            </div>
+          ))}
+        </div>
+      ) : (
+        <>
+          <Billboard
+            item={billboard}
+            inList={billboard ? isSaved?.(billboard) : false}
+            onPlay={onSelect}
+            onInfo={onSelect}
+            onToggleList={onToggleSave}
+            apiKey={apiKey}
+          />
+          <div className="nf-rows">
+            {rows}
+            <section className="nf-row nf-browse-row">
+              <h2 className="nf-row-title">Browse by genre</h2>
+              <div className="nf-browse-chips">
+                {BROWSE_GENRES.map((g) => (
+                  <button
+                    key={g.id}
+                    className="nf-browse-chip"
+                    onClick={() => window.dispatchEvent(new CustomEvent("superstream:browse", { detail: { id: g.id } }))}
+                  >
+                    {g.label}
+                  </button>
+                ))}
+              </div>
+            </section>
+          </div>
+        </>
+      )}
+    </>
   );
 }

@@ -23,3 +23,18 @@ try {
 } catch {
   // storage unavailable: nothing to migrate
 }
+
+// The interface language used to be saved under a missing key name.
+try {
+  const lost = localStorage.getItem(NEW + "undefined");
+  if (lost !== null) {
+    if (localStorage.getItem(NEW + "uiLang") === null) localStorage.setItem(NEW + "uiLang", lost);
+    localStorage.removeItem(NEW + "undefined");
+  }
+} catch {}
+
+// Profiles (1.2.0): move existing per-person data into profile "Me".
+import { migrateToProfiles } from "./profiles";
+try {
+  migrateToProfiles();
+} catch {}

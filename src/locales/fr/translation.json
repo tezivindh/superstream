@@ -6,7 +6,6 @@
     "series": ""
   },
   "sidebar": {
-    "back": "",
     "search": "",
     "home": "",
     "library": "",
@@ -828,7 +827,6 @@
     "openSearch": "",
     "searchOnPage": "",
     "closeSearch": "",
-    "navigateBack": "",
     "reloadApp": "",
     "showOverview": "",
     "controller": "",

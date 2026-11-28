@@ -14,6 +14,8 @@ export default class ErrorBoundary extends Component {
   componentDidCatch(error, info) {
     // Could send to a logging service here
     console.error("[ErrorBoundary]", error, info);
+    // Kept for debugging over DevTools (no UI effect)
+    window.__lastBoundaryError = { message: error?.message, stack: error?.stack, componentStack: info?.componentStack };
   }
 
   render() {

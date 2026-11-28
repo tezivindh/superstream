@@ -1,6 +1,9 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { tmdbFetch, imgUrl } from "../utils/api";
 import { SearchIcon, CloseIcon } from "./Icons";
+import { BROWSE_GENRES } from "./nf/genres";
+import { registerPlugin } from "@capacitor/core";
+import { isAndroid } from "../platform";
 import { storage } from "../utils/storage";
 import { useTranslation, Trans } from "react-i18next";
 
@@ -15,7 +18,28 @@ function saveHistory(history) {
   storage.set(HISTORY_KEY, history);
 }
 
+const MicIcon = () => (
+  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <rect x="9" y="2" width="6" height="12" rx="3" />
+    <path d="M5 10a7 7 0 0 0 14 0M12 17v5M8 22h8" />
+  </svg>
+);
+const Speech = registerPlugin("Speech");
+
 export default function SearchModal({ apiKey, onSelect, onClose, offline }) {
+  const [listening, setListening] = useState(false);
+  // Android: system speech recognizer (phone voice input / TV remote mic)
+  const voiceSearch = async () => {
+    setListening(true);
+    try {
+      const { text } = await Speech.listen({ prompt: "Search movies and shows" });
+      if (text) setQuery(text);
+    } catch {
+      // cancelled or unavailable
+    } finally {
+      setListening(false);
+    }
+  };
   const { t } = useTranslation();
   const [query, setQuery] = useState("");
   const [results, setResults] = useState([]);
@@ -125,7 +149,19 @@ export default function SearchModal({ apiKey, onSelect, onClose, offline }) {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={handleKey}
+            type="search"
+            enterKeyHint="search"
+            autoComplete="off"
           />
+          {isAndroid && (
+            <button
+              className={`btn btn-ghost btn-icon search-mic${listening ? " is-listening" : ""}`}
+              aria-label="Search by voice"
+              onClick={voiceSearch}
+            >
+              <MicIcon />
+            </button>
+          )}
           {query ? (
             <button
               className="btn btn-ghost btn-icon"
@@ -225,6 +261,23 @@ export default function SearchModal({ apiKey, onSelect, onClose, offline }) {
                   </button>
                 </div>
               ))}
+            </div>
+          )}
+
+          {!query && (
+            <div className="search-genres">
+              <div className="search-history-label">Browse by genre</div>
+              <div className="search-genre-chips">
+                {BROWSE_GENRES.map((g) => (
+                  <button
+                    key={g.id}
+                    className="nf-topbar-chip"
+                    onClick={() => window.dispatchEvent(new CustomEvent("superstream:browse", { detail: { id: g.id } }))}
+                  >
+                    {g.label}
+                  </button>
+                ))}
+              </div>
             </div>
           )}
 

@@ -30,13 +30,21 @@ import {
 } from "./utils/discordPresence";
 
 import Sidebar from "./components/Sidebar";
+import MobileTabBar from "./components/MobileTabBar";
+import WatchTogether from "./components/WatchTogether";
+import ProfilePicker from "./components/ProfilePicker";
+import { needsPicker, markPicked } from "./utils/profiles";
+import { scheduleEpisodeReminders, onReminderTap } from "./utils/episodeReminders";
 import SearchModal from "./components/SearchModal";
 import SetupScreen from "./components/SetupScreen";
 import CloseConfirmModal from "./components/CloseConfirmModal";
 import UpdateModal from "./components/UpdateModal";
 import { useGamepadNav } from "./utils/useGamepadNav";
 import { useRemoteNav } from "./utils/useRemoteNav";
-import { capabilities } from "./platform";
+import { capabilities, isAndroid, isTV } from "./platform";
+
+// Root scroll container (all pages scroll inside .main)
+const mainEl = () => document.querySelector(".main");
 
 // Lazy-loaded pages: each chunk is only downloaded when the user first visits
 const HomePage = lazy(() => import("./pages/HomePage"));
@@ -45,6 +53,7 @@ const TVPage = lazy(() => import("./pages/TVPage"));
 const LibraryPage = lazy(() => import("./pages/LibraryPage"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage"));
 const DownloadsPage = lazy(() => import("./pages/DownloadsPage"));
+const GenrePage = lazy(() => import("./pages/GenrePage"));
 import {
   checkForUpdatesWithFallback,
   DEFAULT_UPDATE_SOURCE,
@@ -60,6 +69,15 @@ export default function App() {
   const [page, setPage] = useState(() => storage.get("startPage") || "home");
   const [selected, setSelected] = useState(null);
   const [showSearch, setShowSearch] = useState(false);
+  // bumps when episodeReleaseCache is rewritten (refreshes the New Episodes row)
+  const [episodeCacheVersion, setEpisodeCacheVersion] = useState(0);
+  // "Who's watching?" at launch (2+ profiles) or from the avatar button
+  const [profilesOpen, setProfilesOpen] = useState(() => needsPicker());
+  useEffect(() => {
+    const open = () => setProfilesOpen(true);
+    window.addEventListener("superstream:profiles-open", open);
+    return () => window.removeEventListener("superstream:profiles-open", open);
+  }, []);
   const [dlSearchOpen, setDlSearchOpen] = useState(false);
   const [librarySort, setLibrarySort] = useState(
     () => storage.get(STORAGE_KEYS.LIBRARY_SORT) || "manual",
@@ -67,7 +85,7 @@ export default function App() {
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [platform, setPlatform] = useState(null);
 
-  // Navigation history stack for Ctrl+Z back navigation
+  // Navigation history (Android Back button / remote Back)
   const [navStack, setNavStack] = useState([]);
 
   const [saved, setSaved] = useState(() => storage.get("saved") || {});
@@ -159,12 +177,32 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Re-run the release check when the app comes back to the front and every
+  // 6 h while open (later runs are silent unless something new is out).
+  const [episodeTick, setEpisodeTick] = useState(0);
+  useEffect(() => {
+    const bump = () => setEpisodeTick((n) => n + 1);
+    const iv = setInterval(bump, 6 * 60 * 60 * 1000);
+    let sub = null;
+    if (isAndroid)
+      import("@capacitor/app").then(({ App }) => {
+        sub = App.addListener("resume", bump);
+      });
+    else window.addEventListener("focus", bump);
+    return () => {
+      clearInterval(iv);
+      Promise.resolve(sub).then((s) => s?.remove?.());
+      window.removeEventListener("focus", bump);
+    };
+  }, []);
+
   // ── Startup: new-episode notification check ──────────────────────────────
   // Only runs once the API key has been loaded from secure storage (i.e. the
   // app is fully started and past the setup screen). Shows an in-app status
   // pill while checking, then either a result card or a brief "nothing new" message.
   useEffect(() => {
     if (!apiKeyLoaded) return;
+    const quiet = episodeTick > 0; // background re-check: no "checking" pill
     const notifyPref = storage.get(STORAGE_KEYS.NOTIFY_NEW_EPISODE);
     if (notifyPref === false || notifyPref === 0) return;
 
@@ -199,7 +237,7 @@ export default function App() {
       }
 
       // Only show loading pill when there's actually something to check
-      setEpisodeCheckStatus("checking");
+      if (!quiet) setEpisodeCheckStatus("checking");
 
       const BATCH = 3;
       // Each entry: { title, season, id, seriesItem }
@@ -282,10 +320,13 @@ export default function App() {
                 }
               }
 
+              const nextEp = data.next_episode_to_air;
               cache[series.id] = {
                 lastEpDate: lastDate,
-                // keep nextEpDate for reference but don't use it for detection
-                nextEpDate: data.next_episode_to_air?.air_date || null,
+                lastEp: lastEp ? { s: lastEp.season_number, e: lastEp.episode_number } : null,
+                // used for reminders, not for "new episode" detection
+                nextEpDate: nextEp?.air_date || null,
+                nextEp: nextEp ? { s: nextEp.season_number, e: nextEp.episode_number } : null,
                 checkedAt: now,
               };
             } catch {}
@@ -299,8 +340,11 @@ export default function App() {
       if (cancelled) return;
 
       storage.set(STORAGE_KEYS.EPISODE_RELEASE_CACHE, cache);
+      setEpisodeCacheVersion((v) => v + 1);
+      scheduleEpisodeReminders(cache, tvSeries);
 
       if (newEpisodeEntries.length === 0) {
+        if (quiet) return;
         setEpisodeCheckStatus("none");
         // Auto-dismiss after 2 s
         episodeDismissTimerRef.current = setTimeout(() => {
@@ -341,7 +385,7 @@ export default function App() {
       cancelled = true;
       clearTimeout(episodeDismissTimerRef.current);
     };
-  }, [apiKeyLoaded]);
+  }, [apiKeyLoaded, episodeTick]);
 
   // ── Downloads state ──────────────────────────────────────────────────────
   const [downloads, setDownloads] = useState([]);
@@ -680,6 +724,13 @@ export default function App() {
       const last = prev[prev.length - 1];
       setPage(last.page);
       setSelected(last.selected);
+      // Come back where you were (rows/images may still be loading: retry)
+      for (const ms of [0, 120, 400]) {
+        setTimeout(() => {
+          const m = mainEl();
+          if (m) m.scrollTop = last.scroll || 0;
+        }, ms);
+      }
       if (typeof gc === "function") {
         requestIdleCallback(() => gc(), { timeout: 2000 });
       }
@@ -688,13 +739,26 @@ export default function App() {
   }, []);
 
   const navigate = useCallback((pg, data = null) => {
+    setShowSearch(false);
+    // Tapping the tab you're already on scrolls it back to the top.
+    if (pg === pageRef.current && !data && !selectedRef.current) {
+      mainEl()?.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
     setNavStack((prev) => [
       ...prev,
-      { page: pageRef.current, selected: selectedRef.current },
+      {
+        page: pageRef.current,
+        selected: selectedRef.current,
+        scroll: mainEl()?.scrollTop || 0,
+      },
     ]);
     setSelected(data);
     setPage(pg);
-    setShowSearch(false);
+    setTimeout(() => {
+      const m = mainEl();
+      if (m) m.scrollTop = 0;
+    }, 0);
     // After navigating away, the previous page's component unmounts
     if (typeof gc === "function") {
       requestIdleCallback(() => gc(), { timeout: 2000 });
@@ -725,11 +789,6 @@ export default function App() {
           setShowShortcuts((v) => !v);
         }
       }
-      // Ctrl+Z / Cmd+Z → navigate back
-      if ((e.metaKey || e.ctrlKey) && e.key === "z" && !e.shiftKey) {
-        e.preventDefault();
-        navigateBack();
-      }
       if ((e.metaKey || e.ctrlKey) && e.key === "r") {
         e.preventDefault();
         window.location.reload();
@@ -737,7 +796,7 @@ export default function App() {
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [navigateBack]);
+  }, []);
 
   // ── Controller / gamepad navigation ─────────────────────────────────────
   const [gamepadEnabled, setGamepadEnabled] = useState(
@@ -813,6 +872,16 @@ export default function App() {
     [navigate],
   );
 
+  // Browse by genre: from search chips, Home, or the genre page itself
+  useEffect(() => {
+    const browse = (e) => navigate("genre", { id: e.detail?.id || "action", kind: e.detail?.kind });
+    window.addEventListener("superstream:browse", browse);
+    return () => window.removeEventListener("superstream:browse", browse);
+  }, [navigate]);
+
+  // Tapping a new-episode reminder opens that show
+  useEffect(() => onReminderTap(handleSelectResult), [handleSelectResult]);
+
   const saveApiKey = useCallback((key) => {
     secureStorage.set("apikey", key);
     setApiKey(key);
@@ -887,6 +956,7 @@ export default function App() {
       id: item.id,
       title: item.title || item.name,
       poster_path: item.poster_path,
+      backdrop_path: item.backdrop_path || null,
       media_type: getMediaType(item),
       watchedAt: Date.now(),
       // Store as numbers so the progress key always matches exactly
@@ -1006,6 +1076,18 @@ export default function App() {
     return list;
   }, [saved, savedOrder, librarySort]);
 
+  // Saved shows with an episode out in the last 7 days (Home "New Episodes")
+  const newEpisodes = useMemo(() => {
+    const cache = storage.get(STORAGE_KEYS.EPISODE_RELEASE_CACHE) || {};
+    const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+    return savedList
+      .filter((i) => i.media_type === "tv" && cache[i.id]?.lastEpDate)
+      .filter((i) => new Date(cache[i.id].lastEpDate).getTime() >= weekAgo)
+      .sort((x, y) => cache[y.id].lastEpDate.localeCompare(cache[x.id].lastEpDate))
+      .map((i) => ({ ...i, newEpisode: cache[i.id].lastEp || true }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [savedList, episodeCacheVersion]);
+
   const handleReorderSaved = useCallback((newOrder) => {
     setSavedOrder(newOrder);
     storage.set("savedOrder", newOrder);
@@ -1026,10 +1108,32 @@ export default function App() {
 
   const hasCustomTitlebar = platform === "win32" || platform === "linux";
 
+  // "Who's watching?" (keeps the Windows title bar so the window can be moved/closed)
+  if (profilesOpen)
+    return (
+      <>
+        {hasCustomTitlebar && <WindowTitlebar />}
+        <ProfilePicker
+          onDone={() => {
+            markPicked();
+            setProfilesOpen(false);
+          }}
+        />
+      </>
+    );
+
   return (
     <ErrorBoundary>
       {hasCustomTitlebar && <WindowTitlebar />}
       <div>
+        {isAndroid && !isTV() ? (
+          <MobileTabBar
+            page={page}
+            searchOpen={showSearch}
+            onNavigate={navigate}
+            onSearch={() => setShowSearch(true)}
+          />
+        ) : (
         <Sidebar
           page={page}
           onNavigate={navigate}
@@ -1038,12 +1142,11 @@ export default function App() {
           activeDownloads={activeDownloadCount}
           onReorderSaved={handleReorderSaved}
           onRemoveSaved={toggleSave}
-          canGoBack={navStack.length > 0}
-          onBack={navigateBack}
           onShowShortcuts={() => setShowShortcuts(true)}
         />
+        )}
 
-        <div className="main">
+        <div className={`main${page === "home" ? " on-home" : ""}`}>
           {/* ── API key status banner ── */}
           {/* Suspense boundary: lazy page chunks are fetched on first visit */}
           {apiKeyStatus === "invalid_token" && (
@@ -1096,6 +1199,9 @@ export default function App() {
                 onMarkUnwatched={markUnwatched}
                 history={history}
                 apiKey={apiKey}
+                isSaved={isSaved}
+                onToggleSave={toggleSave}
+                newEpisodes={newEpisodes}
               />
             )}
             {page === "movie" && selected && (
@@ -1108,7 +1214,6 @@ export default function App() {
                 onHistory={addHistory}
                 progress={progress}
                 saveProgress={saveProgress}
-                onBack={() => navigate("home")}
                 onSettings={(section) =>
                   navigate("settings", { section: section || null })
                 }
@@ -1131,7 +1236,6 @@ export default function App() {
                 onHistory={addHistory}
                 progress={progress}
                 saveProgress={saveProgress}
-                onBack={() => navigate("home")}
                 onSettings={(section) =>
                   navigate("settings", { section: section || null })
                 }
@@ -1142,6 +1246,7 @@ export default function App() {
                 downloads={downloads}
                 onGoToDownloads={handleGoToDownloads}
                 onEpisodeChange={setWatchingEpisode}
+                onSelect={handleSelectResult}
               />
             )}
             {page === "history" && (
@@ -1155,6 +1260,7 @@ export default function App() {
                 onMarkWatched={markWatched}
                 onMarkUnwatched={markUnwatched}
                 onRemoveHistory={removeHistory}
+                onRemoveSaved={toggleSave}
               />
             )}
             {page === "settings" && (
@@ -1162,6 +1268,16 @@ export default function App() {
                 apiKey={apiKey}
                 onChangeApiKey={changeApiKey}
                 initialSection={selected?.section}
+                onNavigate={navigate}
+              />
+            )}
+            {page === "genre" && selected && (
+              <GenrePage
+                key={selected.id}
+                genre={selected}
+                apiKey={apiKey}
+                onSelect={handleSelectResult}
+                onPickGenre={(g) => navigate("genre", g)}
               />
             )}
             {page === "downloads" && (
@@ -1191,6 +1307,22 @@ export default function App() {
             )}
           </Suspense>
         </div>
+
+        <WatchTogether
+          current={
+            (page === "movie" || page === "tv") && selected
+              ? { id: selected.id, type: page }
+              : null
+          }
+          onOpenContent={(c) =>
+            handleSelectResult({
+              id: c.id,
+              media_type: c.type,
+              title: c.title,
+              name: c.title,
+            })
+          }
+        />
 
         {showSearch && (
           <SearchModal

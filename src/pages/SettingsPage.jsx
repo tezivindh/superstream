@@ -34,127 +34,84 @@ import {
 } from "../utils/homeLayout";
 import { collectBackupData, restoreBackupData } from "../utils/backup";
 import { formatBytes } from "../utils/storage";
-import { capabilities, MOD_KEY } from "../platform";
+import { capabilities, MOD_KEY, isAndroid, isTV } from "../platform";
+import { getProfiles, getActiveProfileId, askOnStart, setAskOnStart } from "../utils/profiles";
+import { ProfileAvatar } from "../components/ProfilePicker";
 
 // ── Custom Select ─────────────────────────────────────────────────────────────
+// Options are real buttons: mouse, touch, TV remote (Enter = click) and
+// keyboard (↑ ↓ Enter Esc) all work.
 function SettingsSelect({ value, onChange, options, style }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
+  const listRef = useRef(null);
   const selectedLabel =
     options.find((o) => String(o.value) === String(value))?.label ?? value;
 
   useEffect(() => {
+    if (!open) return;
     const handler = (e) => {
       if (ref.current && !ref.current.contains(e.target)) setOpen(false);
     };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, []);
+    document.addEventListener("pointerdown", handler);
+    // focus the selected option so the remote / keyboard starts there
+    const sel = listRef.current?.querySelector('[aria-selected="true"]') ||
+      listRef.current?.querySelector("button");
+    sel?.focus({ preventScroll: true });
+    sel?.scrollIntoView({ block: "nearest" });
+    return () => document.removeEventListener("pointerdown", handler);
+  }, [open]);
+
+  const onListKey = (e) => {
+    const items = [...(listRef.current?.querySelectorAll("button") || [])];
+    const i = items.indexOf(document.activeElement);
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      items[Math.min(items.length - 1, i + 1)]?.focus();
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      items[Math.max(0, i - 1)]?.focus();
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      setOpen(false);
+      ref.current?.querySelector(".ss-select-trigger")?.focus();
+    }
+  };
 
   return (
-    <div
-      ref={ref}
-      style={{ position: "relative", display: "inline-block", ...style }}
-    >
-      {/* Trigger button */}
+    <div ref={ref} className="ss-select" style={style}>
       <button
         type="button"
+        className={`ss-select-trigger${open ? " is-open" : ""}`}
+        aria-haspopup="listbox"
+        aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 28,
-          padding: "9px 14px",
-          background: open ? "var(--surface3)" : "var(--surface2)",
-          border: `1px solid ${open ? "var(--red)" : "var(--border)"}`,
-          boxShadow: open ? "0 0 0 3px rgba(229,9,20,0.12)" : "none",
-          borderRadius: 8,
-          color: "var(--text)",
-          fontFamily: "var(--font-body)",
-          fontSize: 14,
-          cursor: "pointer",
-          whiteSpace: "nowrap",
-          minWidth: 0,
-          transition: "border-color 0.15s, background 0.15s, box-shadow 0.15s",
-        }}
-        onMouseEnter={(e) => {
-          if (!open) e.currentTarget.style.background = "var(--surface3)";
-        }}
-        onMouseLeave={(e) => {
-          if (!open) e.currentTarget.style.background = "var(--surface2)";
-        }}
       >
-        <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>
-          {selectedLabel}
-        </span>
-        <svg
-          width="14"
-          height="14"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="var(--text3)"
-          strokeWidth="2.5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          style={{
-            flexShrink: 0,
-            transform: open ? "rotate(180deg)" : "rotate(0deg)",
-            transition: "transform 0.2s",
-          }}
-        >
+        <span className="ss-select-label">{selectedLabel}</span>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <polyline points="6 9 12 15 18 9" />
         </svg>
       </button>
-
-      {/* Dropdown panel */}
       {open && (
-        <div
-          style={{
-            position: "absolute",
-            top: "calc(100% + 6px)",
-            left: 0,
-            zIndex: 999,
-            background: "var(--surface3)",
-            border: "1px solid var(--border)",
-            borderRadius: 10,
-            boxShadow: "0 12px 40px rgba(0,0,0,0.55)",
-            minWidth: "100%",
-            maxHeight: 280,
-            overflowY: "auto",
-            padding: "4px",
-          }}
-        >
+        <div className="ss-select-list" role="listbox" ref={listRef} onKeyDown={onListKey} data-gamepad-scope="">
           {options.map((o) => {
             const active = String(o.value) === String(value);
             return (
-              <div
+              <button
+                type="button"
                 key={o.value}
-                onMouseDown={() => {
+                role="option"
+                aria-selected={active}
+                className={`ss-select-option${active ? " is-active" : ""}`}
+                onClick={() => {
                   onChange(o.value);
                   setOpen(false);
-                }}
-                style={{
-                  padding: "8px 12px",
-                  fontSize: 14,
-                  borderRadius: 7,
-                  cursor: "pointer",
-                  color: active ? "var(--red)" : "var(--text)",
-                  background: active ? "rgba(229,9,20,0.10)" : "transparent",
-                  fontWeight: active ? 600 : 400,
-                  transition: "background 0.1s, color 0.1s",
-                  whiteSpace: "nowrap",
-                }}
-                onMouseEnter={(e) => {
-                  if (!active)
-                    e.currentTarget.style.background = "rgba(255,255,255,0.06)";
-                }}
-                onMouseLeave={(e) => {
-                  if (!active) e.currentTarget.style.background = "transparent";
+                  ref.current?.querySelector(".ss-select-trigger")?.focus();
                 }}
               >
                 {o.label}
-              </div>
+              </button>
             );
           })}
         </div>
@@ -183,6 +140,8 @@ function ResetConfirmDialog({ onConfirm, onCancel }) {
   const { t } = useTranslation();
   return (
     <div
+      className="settings-confirm-overlay"
+      onClick={(e) => e.target === e.currentTarget && onCancel?.()}
       style={{
         position: "fixed",
         inset: 0,
@@ -291,6 +250,8 @@ function ConfirmDialog({
   const { t } = useTranslation();
   return (
     <div
+      className="settings-confirm-overlay"
+      onClick={(e) => e.target === e.currentTarget && onCancel?.()}
       style={{
         position: "fixed",
         inset: 0,
@@ -381,37 +342,32 @@ function ConfirmDialog({
 }
 
 // ── Toggle Switch ─────────────────────────────────────────────────────────────
-function Toggle({ value, onChange, title }) {
+function Toggle({ value, onChange, title, label }) {
   return (
     <button
-      onClick={() => onChange(!value)}
+      type="button"
+      role="switch"
+      aria-checked={!!value}
+      aria-label={label || title}
       title={title}
-      style={{
-        background: value ? "var(--red)" : "var(--surface2)",
-        border: "1px solid " + (value ? "var(--red)" : "var(--border)"),
-        borderRadius: 20,
-        width: 40,
-        height: 22,
-        cursor: "pointer",
-        position: "relative",
-        flexShrink: 0,
-        transition: "background 0.2s, border-color 0.2s",
-      }}
+      className={`ss-toggle${value ? " is-on" : ""}`}
+      onClick={() => onChange(!value)}
     >
-      <span
-        style={{
-          position: "absolute",
-          top: 2,
-          left: value ? 20 : 2,
-          width: 16,
-          height: 16,
-          background: "#fff",
-          borderRadius: "50%",
-          transition: "left 0.2s",
-          boxShadow: "0 1px 3px rgba(0,0,0,0.3)",
-        }}
-      />
+      <span className="ss-toggle-knob" />
     </button>
+  );
+}
+
+// ── Toggle row: label + description, the whole row toggles ─────────────────────
+function ToggleRow({ label, description, value, onChange, disabled }) {
+  return (
+    <div className={`ss-toggle-row${disabled ? " is-disabled" : ""}`}>
+      <Toggle value={value} onChange={disabled ? () => {} : onChange} label={label} />
+      <div className="ss-toggle-row-text" onClick={() => !disabled && onChange(!value)}>
+        <div className="ss-toggle-row-label">{label}</div>
+        {description && <div className="ss-toggle-row-desc">{description}</div>}
+      </div>
+    </div>
   );
 }
 
@@ -796,6 +752,15 @@ function HomeLayoutSection() {
     setOrder(newOrder);
   };
 
+  // ▲ ▼ buttons: reorder without drag (touch screens, TV remote)
+  const moveRow = (idx, dir) => {
+    const to = idx + dir;
+    if (to < 0 || to >= order.length) return;
+    const next = [...order];
+    [next[idx], next[to]] = [next[to], next[idx]];
+    setOrder(next);
+  };
+
   const toggleVisible = (id) => {
     setVisible((prev) => ({ ...prev, [id]: !prev[id] }));
   };
@@ -939,6 +904,25 @@ function HomeLayoutSection() {
               {rowLabels[id] || id}
             </span>
 
+            <button
+              type="button"
+              className="ss-move"
+              aria-label={`Move ${rowLabels[id] || id} up`}
+              disabled={idx === 0}
+              onClick={() => moveRow(idx, -1)}
+            >
+              ▲
+            </button>
+            <button
+              type="button"
+              className="ss-move"
+              aria-label={`Move ${rowLabels[id] || id} down`}
+              disabled={idx === order.length - 1}
+              onClick={() => moveRow(idx, 1)}
+            >
+              ▼
+            </button>
+
             {/* Toggle */}
             <Toggle
               value={visible[id]}
@@ -1080,7 +1064,7 @@ function ScheduledBackupSection() {
               <input
                 className="apikey-input"
                 style={{ flex: 1, marginBottom: 0 }}
-                placeholder="/home/you/Backups"
+                placeholder="C:\Users\you\Documents\Superstream backups"
                 value={backupPath}
                 onChange={(e) => setBackupPath(e.target.value)}
               />
@@ -1177,19 +1161,37 @@ function BackupRestoreSection({ onRestored }) {
   const { t } = useTranslation();
   const [restoreStatus, setRestoreStatus] = useState(null);
 
-  const handleExport = () => {
+  const handleExport = async () => {
     const backup = {
       version: 1,
       exportedAt: new Date().toISOString(),
       data: collectBackupData(),
     };
+    const fileName = `superstream-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    if (isAndroid) {
+      // The Android WebView ignores <a download>: save to cache, then share
+      try {
+        const { Filesystem, Directory, Encoding } = await import("@capacitor/filesystem");
+        const { Share } = await import("@capacitor/share");
+        const { uri } = await Filesystem.writeFile({
+          path: fileName,
+          data: JSON.stringify(backup, null, 2),
+          directory: Directory.Cache,
+          encoding: Encoding.UTF8,
+        });
+        await Share.share({ title: "Superstream backup", files: [uri], dialogTitle: "Save backup" });
+      } catch (e) {
+        if (!/cancel/i.test(e?.message || "")) setRestoreStatus("✕ " + (e?.message || "Export failed"));
+      }
+      return;
+    }
     const blob = new Blob([JSON.stringify(backup, null, 2)], {
       type: "application/json",
     });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `superstream-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = fileName;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -1334,9 +1336,15 @@ function AppearanceSection() {
   });
   const savedRef = useRef(false);
 
-  // Revert live preview when leaving without saving
+  // Revert live preview when leaving without saving (desktop). On Android each
+  // settings section is its own screen, so leaving with Back keeps the change.
+  const saveOnLeave = useRef(null);
   useEffect(() => {
     return () => {
+      if (isAndroid && !savedRef.current) {
+        saveOnLeave.current?.();
+        return;
+      }
       if (!savedRef.current) {
         const { accent, theme, customVars } = committedRef.current;
         applyAccentColor(accent);
@@ -1400,6 +1408,8 @@ function AppearanceSection() {
     "--text2": t("settings.appearance.varText2"),
     "--text3": t("settings.appearance.varText3"),
   };
+
+  saveOnLeave.current = handleSave;
 
   return (
     <div style={{ marginBottom: 40 }}>
@@ -1890,7 +1900,9 @@ function StartPageSection() {
           options={[
             { value: "home", label: t("settings.startPage.home") },
             { value: "history", label: t("settings.startPage.history") },
-            { value: "downloads", label: t("settings.startPage.downloads") },
+            ...(capabilities.downloads
+              ? [{ value: "downloads", label: t("settings.startPage.downloads") }]
+              : []),
           ]}
         />
         <button className="btn btn-primary" onClick={handleSave}>
@@ -2395,34 +2407,6 @@ function NotificationsSection() {
     setTimeout(() => setSaved(false), 2000);
   };
 
-  const ToggleRow = ({ label, description, value, onChange }) => (
-    <div
-      style={{
-        display: "flex",
-        alignItems: "flex-start",
-        gap: 14,
-        padding: "16px 0",
-        borderBottom: "1px solid var(--border)",
-      }}
-    >
-      <Toggle value={value} onChange={onChange} />
-      <div style={{ flex: 1 }}>
-        <div style={{ fontSize: 14, fontWeight: 500, color: "var(--text)" }}>
-          {label}
-        </div>
-        <div
-          style={{
-            fontSize: 12,
-            color: "var(--text3)",
-            marginTop: 3,
-            lineHeight: 1.5,
-          }}
-        >
-          {description}
-        </div>
-      </div>
-    </div>
-  );
 
   return (
     <div style={{ marginBottom: 40 }}>
@@ -2449,12 +2433,14 @@ function NotificationsSection() {
           marginBottom: 20,
         }}
       >
-        <ToggleRow
-          label={t("settings.notifications.downloadLabel")}
-          description={t("settings.notifications.downloadDesc")}
-          value={notifyDownload}
-          onChange={setNotifyDownload}
-        />
+        {capabilities.downloads && (
+          <ToggleRow
+            label={t("settings.notifications.downloadLabel")}
+            description={t("settings.notifications.downloadDesc")}
+            value={notifyDownload}
+            onChange={setNotifyDownload}
+          />
+        )}
         <ToggleRow
           label={t("settings.notifications.episodeLabel")}
           description={t("settings.notifications.episodeDesc")}
@@ -2506,36 +2492,6 @@ function DiscordRpcSection() {
     setTimeout(() => setSaved(false), 2000);
   };
 
-  const ToggleRow = ({ label, description, value, onChange, disabled }) => (
-    <div
-      style={{
-        display: "flex",
-        alignItems: "flex-start",
-        gap: 14,
-        padding: "16px 0",
-        borderBottom: "1px solid var(--border)",
-        opacity: disabled ? 0.45 : 1,
-        pointerEvents: disabled ? "none" : "auto",
-      }}
-    >
-      <Toggle value={value} onChange={onChange} />
-      <div style={{ flex: 1 }}>
-        <div style={{ fontSize: 14, fontWeight: 500, color: "var(--text)" }}>
-          {label}
-        </div>
-        <div
-          style={{
-            fontSize: 12,
-            color: "var(--text3)",
-            marginTop: 3,
-            lineHeight: 1.5,
-          }}
-        >
-          {description}
-        </div>
-      </div>
-    </div>
-  );
 
   return (
     <div style={{ marginBottom: 40 }}>
@@ -2654,6 +2610,12 @@ function Divider() {
 const SUPPORTS_HIGHLIGHT =
   typeof CSS !== "undefined" && typeof CSS.highlights !== "undefined";
 const ALL_SECTION_NAV = [
+  {
+    id: "profiles",
+    labelKey: "settings.nav.profiles",
+    icon: "🙂",
+    keywords: ["profile", "profiles", "kids", "pin", "who's watching", "user"],
+  },
   {
     id: "updates",
     labelKey: "settings.nav.updates",
@@ -2823,6 +2785,12 @@ const ALL_SECTION_NAV = [
     ],
   },
   {
+    id: "watchTogether",
+    labelKey: "settings.nav.watchTogether",
+    icon: "👥",
+    keywords: ["watch together", "party", "room", "server", "sync", "friends"],
+  },
+  {
     id: "storage",
     labelKey: "settings.nav.storage",
     icon: "🗄",
@@ -2837,6 +2805,12 @@ const ALL_SECTION_NAV = [
       "progress",
       "factory",
     ],
+  },
+  {
+    id: "about",
+    labelKey: "settings.nav.about",
+    icon: "ℹ",
+    keywords: ["about", "version", "license", "github", "credits", "streambert"],
   },
 ];
 const SECTION_NAV = ALL_SECTION_NAV.filter(
@@ -3400,7 +3374,7 @@ function SettingsTopBar({ sectionRefs, contentRef }) {
               {SECTION_NAV.map((s) => (
                 <button
                   key={s.id}
-                  onMouseDown={() => scrollTo(s.id)}
+                  onClick={() => scrollTo(s.id)}
                   style={{
                     display: "flex",
                     alignItems: "center",
@@ -3462,7 +3436,10 @@ export default function SettingsPage({
   apiKey,
   onChangeApiKey,
   initialSection,
+  onNavigate,
 }) {
+  // Android (phone + TV): Netflix-style menu -> one section per screen (Back returns)
+  const phone = isAndroid; // phones and TV: menu, one section per screen
   const { t } = useTranslation();
   const [downloadPath, setDownloadPath] = useState(
     () => storage.get(STORAGE_KEYS.DOWNLOAD_PATH) || "",
@@ -3500,6 +3477,9 @@ export default function SettingsPage({
   const secLibrary = useRef(null);
   const secBackup = useRef(null);
   const secStorage = useRef(null);
+  const secWatchTogether = useRef(null);
+  const secProfiles = useRef(null);
+  const secAbout = useRef(null);
 
   const sectionRefs = {
     updates: secUpdates,
@@ -3513,6 +3493,9 @@ export default function SettingsPage({
     library: secLibrary,
     backup: secBackup,
     storage: secStorage,
+    watchTogether: secWatchTogether,
+    profiles: secProfiles,
+    about: secAbout,
   };
 
   // Ref for find-in-page search scope
@@ -3692,7 +3675,7 @@ export default function SettingsPage({
     storage.clearAll();
     // Clear non-prefixed localStorage caches
     for (const key of Object.keys(localStorage)) {
-      if (key.startsWith("dlDur_")) localStorage.removeItem(key);
+      if (key.startsWith("superstream_dlDur_")) localStorage.removeItem(key);
     }
     window.location.reload();
   };
@@ -3744,12 +3727,17 @@ export default function SettingsPage({
         />
       )}
 
+      {phone && !initialSection && (
+        <PhoneSettingsMenu onOpen={(id) => onNavigate?.("settings", { section: id })} />
+      )}
+
       {/* ── Sticky search & navigation bar ── */}
-      <SettingsTopBar sectionRefs={sectionRefs} contentRef={contentRef} />
+      {!phone && <SettingsTopBar sectionRefs={sectionRefs} contentRef={contentRef} />}
 
       <div
         ref={contentRef}
         className="fade-in settings-page-body"
+        data-only={phone ? initialSection || "menu" : undefined}
         style={{ padding: "40px 48px 80px" }}
       >
         {/* Page title */}
@@ -3768,9 +3756,20 @@ export default function SettingsPage({
         </div>
 
         {/* ══════════════════════════════════════════════════════════════════ */}
+        {/* GROUP: PROFILES                                                    */}
+        {/* ══════════════════════════════════════════════════════════════════ */}
+        <div ref={secProfiles}
+          data-settings-section="profiles" style={{ scrollMarginTop: 80 }}>
+          <SectionGroupHeader title="Profiles" subtitle="Separate My List, history and settings for each person" />
+          <ProfilesSettings />
+          <Divider />
+        </div>
+
+        {/* ══════════════════════════════════════════════════════════════════ */}
         {/* GROUP: GENERAL                                                     */}
         {/* ══════════════════════════════════════════════════════════════════ */}
-        <div ref={secUpdates} style={{ scrollMarginTop: 80 }}>
+        <div ref={secUpdates}
+          data-settings-section="updates" style={{ scrollMarginTop: 80 }}>
           <SectionGroupHeader
             title={t("settings.groups.general.title")}
             subtitle={t("settings.groups.general.subtitle")}
@@ -3836,7 +3835,8 @@ export default function SettingsPage({
         {/* ══════════════════════════════════════════════════════════════════ */}
         {/* GROUP: CONTENT                                                     */}
         {/* ══════════════════════════════════════════════════════════════════ */}
-        <div ref={secContent} style={{ scrollMarginTop: 80 }}>
+        <div ref={secContent}
+          data-settings-section="content" style={{ scrollMarginTop: 80 }}>
           <SectionGroupHeader
             title={t("settings.groups.content.title")}
             subtitle={t("settings.groups.content.subtitle")}
@@ -3923,7 +3923,8 @@ export default function SettingsPage({
         {/* ══════════════════════════════════════════════════════════════════ */}
         {/* GROUP: PLAYBACK                                                    */}
         {/* ══════════════════════════════════════════════════════════════════ */}
-        <div ref={secPlayback} style={{ scrollMarginTop: 80 }}>
+        <div ref={secPlayback}
+          data-settings-section="playback" style={{ scrollMarginTop: 80 }}>
           <SectionGroupHeader
             title={t("settings.groups.playback.title")}
             subtitle={t("settings.groups.playback.subtitle")}
@@ -4081,6 +4082,10 @@ export default function SettingsPage({
 
           <Divider />
 
+          {/* Android: built-in (native) player for captured streams */}
+          {isAndroid && <NativePlayerSetting />}
+          <PlaybackExtras />
+
           {/* Autoplay Next Episode */}
           <div style={{ marginBottom: 40 }}>
             <div className="settings-section-title">
@@ -4191,7 +4196,8 @@ export default function SettingsPage({
                     </div>
                   </div>
 
-                  {/* Overlay Layout selection */}
+                  {/* Overlay Layout selection (desktop player only) */}
+                  {!isAndroid && (
                   <div style={{ marginTop: 16 }}>
                     <div
                       style={{
@@ -4225,6 +4231,7 @@ export default function SettingsPage({
                       ]}
                     />
                   </div>
+                  )}
                 </>
               )}
             </div>
@@ -4355,12 +4362,13 @@ export default function SettingsPage({
         {/* ══════════════════════════════════════════════════════════════════ */}
         {/* GROUP: SUBTITLES                                                   */}
         {/* ══════════════════════════════════════════════════════════════════ */}
-        <div ref={secSubtitles} style={{ scrollMarginTop: 80 }}>
+        <div ref={secSubtitles}
+          data-settings-section="subtitles" style={{ scrollMarginTop: 80 }}>
           <SectionGroupHeader
             title={t("settings.groups.subtitles.title")}
             subtitle={t("settings.groups.subtitles.subtitle")}
           />
-          <SubtitleSettingsSection />
+          {isAndroid ? <SubtitleStyleSettings /> : <SubtitleSettingsSection />}
         </div>
 
         {/* ══════════════════════════════════════════════════════════════════ */}
@@ -4368,6 +4376,7 @@ export default function SettingsPage({
         {/* ══════════════════════════════════════════════════════════════════ */}
         <div
           ref={secDownloads}
+          data-settings-section="downloads"
           style={{
             scrollMarginTop: 80,
             display: capabilities.downloads ? undefined : "none",
@@ -4403,7 +4412,7 @@ export default function SettingsPage({
               <input
                 className="apikey-input"
                 style={{ flex: 1, minWidth: 260, marginBottom: 0 }}
-                placeholder="/home/you/Movies"
+                placeholder="C:\Users\you\Videos"
                 value={downloadPath}
                 onChange={(e) => setDownloadPath(e.target.value)}
               />
@@ -4432,12 +4441,26 @@ export default function SettingsPage({
         {/* ══════════════════════════════════════════════════════════════════ */}
         {/* GROUP: NOTIFICATIONS                                               */}
         {/* ══════════════════════════════════════════════════════════════════ */}
-        <div ref={secNotifications} style={{ scrollMarginTop: 80 }}>
+        <div ref={secNotifications}
+          data-settings-section="notifications" style={{ scrollMarginTop: 80 }}>
           <SectionGroupHeader
             title={t("settings.groups.notifications.title")}
             subtitle={t("settings.groups.notifications.subtitle")}
           />
           <NotificationsSection />
+          {isAndroid && <NotificationPermissionRow />}
+        </div>
+
+        {/* ══════════════════════════════════════════════════════════════════ */}
+        {/* GROUP: WATCH TOGETHER                                              */}
+        {/* ══════════════════════════════════════════════════════════════════ */}
+        <div ref={secWatchTogether}
+          data-settings-section="watchTogether" style={{ scrollMarginTop: 80 }}>
+          <SectionGroupHeader
+            title="Watch Together"
+            subtitle="Watch in sync with friends; everyone streams on their own device"
+          />
+          <WatchTogetherSettings />
         </div>
 
         {/* ══════════════════════════════════════════════════════════════════ */}
@@ -4445,6 +4468,7 @@ export default function SettingsPage({
         {/* ══════════════════════════════════════════════════════════════════ */}
         <div
           ref={secDiscordRpc}
+          data-settings-section="discordRpc"
           style={{
             scrollMarginTop: 80,
             display: capabilities.discord ? undefined : "none",
@@ -4460,7 +4484,8 @@ export default function SettingsPage({
         {/* ══════════════════════════════════════════════════════════════════ */}
         {/* GROUP: INTERFACE                                                   */}
         {/* ══════════════════════════════════════════════════════════════════ */}
-        <div ref={secInterface} style={{ scrollMarginTop: 80 }}>
+        <div ref={secInterface}
+          data-settings-section="interface" style={{ scrollMarginTop: 80 }}>
           <SectionGroupHeader
             title={t("settings.groups.interface.title")}
             subtitle={t("settings.groups.interface.subtitle")}
@@ -4475,7 +4500,8 @@ export default function SettingsPage({
         {/* ══════════════════════════════════════════════════════════════════ */}
         {/* GROUP: LIBRARY                                                     */}
         {/* ══════════════════════════════════════════════════════════════════ */}
-        <div ref={secLibrary} style={{ scrollMarginTop: 80 }}>
+        <div ref={secLibrary}
+          data-settings-section="library" style={{ scrollMarginTop: 80 }}>
           <SectionGroupHeader
             title={t("settings.groups.library.title")}
             subtitle={t("settings.groups.library.subtitle")}
@@ -4486,7 +4512,8 @@ export default function SettingsPage({
         {/* ══════════════════════════════════════════════════════════════════ */}
         {/* GROUP: BACKUP                                                      */}
         {/* ══════════════════════════════════════════════════════════════════ */}
-        <div ref={secBackup} style={{ scrollMarginTop: 80 }}>
+        <div ref={secBackup}
+          data-settings-section="backup" style={{ scrollMarginTop: 80 }}>
           <SectionGroupHeader
             title={t("settings.groups.backup.title")}
             subtitle={t("settings.groups.backup.subtitle")}
@@ -4497,7 +4524,8 @@ export default function SettingsPage({
         {/* ══════════════════════════════════════════════════════════════════ */}
         {/* GROUP: STORAGE & DATA                                              */}
         {/* ══════════════════════════════════════════════════════════════════ */}
-        <div ref={secStorage} style={{ scrollMarginTop: 80 }}>
+        <div ref={secStorage}
+          data-settings-section="storage" style={{ scrollMarginTop: 80 }}>
           <SectionGroupHeader
             title={t("settings.groups.storage.title")}
             subtitle={t("settings.groups.storage.subtitle")}
@@ -4511,6 +4539,8 @@ export default function SettingsPage({
               overflow: "hidden",
             }}
           >
+            {isElectron && (
+              <>
             {/* Install location */}
             <div style={{ padding: "22px 24px" }}>
               <CleanRow
@@ -4525,6 +4555,8 @@ export default function SettingsPage({
             </div>
 
             <div style={{ height: 1, background: "var(--border)" }} />
+              </>
+            )}
 
             {/* Cache */}
             <div style={{ padding: "22px 24px" }}>
@@ -4533,7 +4565,7 @@ export default function SettingsPage({
                 description={t("settings.storage.clearCacheDesc")}
                 buttonLabel={t("settings.storage.clearCacheBtn")}
                 onAction={handleClearCache}
-                sizeLabel={formatBytes(sizes.cache)}
+                sizeLabel={isElectron ? formatBytes(sizes.cache) : undefined}
               />
             </div>
 
@@ -4557,6 +4589,8 @@ export default function SettingsPage({
 
             <div style={{ height: 1, background: "var(--border)" }} />
 
+            {isElectron && (
+              <>
             {/* Delete Downloads */}
             <div style={{ padding: "22px 24px" }}>
               <CleanRow
@@ -4575,6 +4609,8 @@ export default function SettingsPage({
             </div>
 
             <div style={{ height: 1, background: "var(--border)" }} />
+              </>
+            )}
 
             {/* Full Reset */}
             <div
@@ -4654,7 +4690,391 @@ export default function SettingsPage({
             </div>
           </div>
         </div>
+
+        {/* ══════════════════════════════════════════════════════════════════ */}
+        {/* GROUP: ABOUT                                                       */}
+        {/* ══════════════════════════════════════════════════════════════════ */}
+        <div ref={secAbout}
+          data-settings-section="about" style={{ scrollMarginTop: 80 }}>
+          <SectionGroupHeader title="About" subtitle="Version, source code and licenses" />
+          <AboutSection />
+        </div>
       </div>
     </>
+  );
+}
+
+// ── Phone settings menu (Netflix-style list) ─────────────────────────────────
+function PhoneSettingsMenu({ onOpen }) {
+  const { t } = useTranslation();
+  const [version, setVersion] = useState("");
+  useEffect(() => {
+    window.electron?.getAppVersion?.().then((v) => setVersion(v || ""));
+  }, []);
+  return (
+    <div className="fade-in nf-page nf-settings-menu">
+      <h1 className="nf-page-title">{t("settings.page.title")}</h1>
+      <div className="nf-settings-list">
+        {SECTION_NAV.map((sec) => (
+          <button key={sec.id} className="nf-settings-row" onClick={() => onOpen(sec.id)}>
+            <span className="nf-settings-row-icon" aria-hidden="true">{sec.icon}</span>
+            <span className="nf-settings-row-label">{t(sec.labelKey)}</span>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <path d="M9 6l6 6-6 6" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </button>
+        ))}
+      </div>
+      {version && <p className="nf-settings-version">Superstream {version}</p>}
+    </div>
+  );
+}
+
+// ── Android: use the built-in player (quality menu, 4K) when a server allows ──
+function NativePlayerSetting() {
+  const [on, setOn] = useState(() => storage.get("nativePlayer") !== false);
+  return (
+    <>
+      <div style={{ marginBottom: 40 }}>
+        <div className="settings-section-title">Built-in player</div>
+        <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+          <Toggle
+            value={on}
+            onChange={(v) => {
+              setOn(v);
+              storage.set("nativePlayer", v);
+            }}
+          />
+          <div>
+            <div style={{ fontSize: 14, fontWeight: 500 }}>
+              Use the built-in player when possible
+            </div>
+            <div style={{ fontSize: 13, color: "var(--text3)", marginTop: 2 }}>
+              Plays the server's stream directly, with a quality menu (up to 4K
+              where the server offers it). Falls back to the server's own player
+              automatically.
+            </div>
+          </div>
+        </div>
+      </div>
+      <Divider />
+    </>
+  );
+}
+
+// ── Choice chips (instant-save option group) ─────────────────────────────────
+function ChoiceRow({ title, description, value, options, onChange }) {
+  return (
+    <div className="ss-block">
+      <div className="settings-section-title">{title}</div>
+      {description && <p className="ss-desc">{description}</p>}
+      <div className="ss-choices" role="radiogroup" aria-label={title}>
+        {options.map((o) => (
+          <button
+            key={o.value}
+            type="button"
+            role="radio"
+            aria-checked={value === o.value}
+            className={`ss-choice${value === o.value ? " is-on" : ""}`}
+            onClick={() => onChange(o.value)}
+          >
+            <span className="ss-choice-label">{o.label}</span>
+            {o.hint && <span className="ss-choice-hint">{o.hint}</span>}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+const useStored = (key, fallback) => {
+  const [v, setV] = useState(() => storage.get(key) ?? fallback);
+  return [
+    v,
+    (nv) => {
+      setV(nv);
+      storage.set(key, nv);
+      window.dispatchEvent(new CustomEvent("superstream:player-settings-changed"));
+    },
+  ];
+};
+
+// ── Playback extras: default quality + trailer previews ─────────────────────
+function PlaybackExtras() {
+  const [quality, setQuality] = useStored("defaultQuality", "auto");
+  const [trailers, setTrailers] = useStored("trailerPreview", isAndroid && !isTV() ? "wifi" : "on");
+  return (
+    <>
+      {isAndroid && (
+        <ChoiceRow
+          title="Default quality"
+          description="Used by the built-in player when a server offers several qualities."
+          value={quality}
+          onChange={setQuality}
+          options={[
+            { value: "auto", label: "Auto", hint: "Best for your connection" },
+            { value: "best", label: "Best", hint: "Up to 4K" },
+            { value: "saver", label: "Data saver", hint: "Up to 480p" },
+          ]}
+        />
+      )}
+      <ChoiceRow
+        title="Trailer previews"
+        description="Muted trailers that start playing on Home and title pages."
+        value={trailers}
+        onChange={setTrailers}
+        options={[
+          { value: "on", label: "On" },
+          ...(isAndroid ? [{ value: "wifi", label: "Wi-Fi only" }] : []),
+          { value: "off", label: "Off" },
+        ]}
+      />
+      <Divider />
+    </>
+  );
+}
+
+// ── Subtitles for the Android built-in player ───────────────────────────────
+function SubtitleStyleSettings() {
+  const [size, setSize] = useStored("subSize", "m");
+  const [color, setColor] = useStored("subColor", "white");
+  const [bg, setBg] = useStored("subBackground", true);
+  const [auto, setAuto] = useStored("subAuto", false);
+  return (
+    <>
+      <ChoiceRow
+        title="Subtitle size"
+        value={size}
+        onChange={setSize}
+        options={[
+          { value: "s", label: "Small" },
+          { value: "m", label: "Medium" },
+          { value: "l", label: "Large" },
+          { value: "xl", label: "Extra large" },
+        ]}
+      />
+      <ChoiceRow
+        title="Subtitle colour"
+        value={color}
+        onChange={setColor}
+        options={[
+          { value: "white", label: "White" },
+          { value: "yellow", label: "Yellow" },
+        ]}
+      />
+      <div className="ss-block">
+        <ToggleRow
+          label="Dark background behind subtitles"
+          description="Easier to read on bright scenes."
+          value={bg}
+          onChange={setBg}
+        />
+        <ToggleRow
+          label="Turn subtitles on automatically"
+          description="When the stream has subtitles in your language."
+          value={auto}
+          onChange={setAuto}
+        />
+      </div>
+      <p className="ss-desc">
+        Applies to the built-in player. Servers that use their own player keep
+        their own subtitle settings.
+      </p>
+    </>
+  );
+}
+
+// ── Android notification permission ─────────────────────────────────────────
+function NotificationPermissionRow() {
+  const [state, setState] = useState("unknown");
+  const check = async () => {
+    try {
+      const { LocalNotifications } = await import("@capacitor/local-notifications");
+      const r = await LocalNotifications.checkPermissions();
+      setState(r.display);
+    } catch {
+      setState("unknown");
+    }
+  };
+  useEffect(() => {
+    check();
+  }, []);
+  const ask = async () => {
+    try {
+      const { LocalNotifications } = await import("@capacitor/local-notifications");
+      const r = await LocalNotifications.requestPermissions();
+      setState(r.display);
+    } catch {}
+  };
+  return (
+    <div className="ss-block ss-perm">
+      <div>
+        <div className="ss-toggle-row-label">Notification permission</div>
+        <div className="ss-toggle-row-desc">
+          {state === "granted"
+            ? "Allowed. You'll get new-episode reminders."
+            : state === "denied"
+              ? "Blocked. Allow notifications for Superstream in Android settings."
+              : "Needed for new-episode reminders."}
+        </div>
+      </div>
+      {state !== "granted" && (
+        <button className="btn btn-secondary" onClick={ask}>
+          Allow
+        </button>
+      )}
+    </div>
+  );
+}
+
+// ── Watch Together settings ─────────────────────────────────────────────────
+function WatchTogetherSettings() {
+  const [server, setServer] = useState(() => storage.get("wtServer") || "");
+  const [name, setName] = useState(() => storage.get("wtName") || "");
+  const [status, setStatus] = useState(null);
+  const valid = /^wss?:\/\/.+/i.test(server.trim());
+  const test = () => {
+    if (!valid) return;
+    setStatus("Testing…");
+    let done = false;
+    try {
+      const ws = new WebSocket(server.trim());
+      const finish = (msg) => {
+        if (done) return;
+        done = true;
+        setStatus(msg);
+        try { ws.close(); } catch {}
+      };
+      ws.onopen = () => finish("✓ Connected");
+      ws.onerror = () => finish("✕ Can't reach that server");
+      setTimeout(() => finish("✕ No answer (timed out)"), 6000);
+    } catch {
+      setStatus("✕ That address isn't valid");
+    }
+  };
+  return (
+    <div className="ss-block">
+      <div className="settings-section-title">Server address</div>
+      <p className="ss-desc">
+        Your Watch Together relay, e.g. <code>wss://watch.example.com/ws</code>.
+        Only play, pause and seek go through it.
+      </p>
+      <div className="ss-row">
+        <input
+          className="apikey-input ss-input"
+          value={server}
+          onChange={(e) => setServer(e.target.value)}
+          placeholder="wss://watch.example.com/ws"
+          inputMode="url"
+          autoCapitalize="off"
+          spellCheck={false}
+        />
+        <button className="btn btn-secondary" onClick={test} disabled={!valid}>
+          Test
+        </button>
+        <button
+          className="btn btn-primary"
+          disabled={!valid && server.trim() !== ""}
+          onClick={() => {
+            storage.set("wtServer", server.trim());
+            setStatus("✓ Saved");
+          }}
+        >
+          Save
+        </button>
+      </div>
+      {status && <StatusBadge status={status} />}
+      <div className="settings-section-title" style={{ marginTop: 28 }}>
+        Your name
+      </div>
+      <input
+        className="apikey-input ss-input"
+        value={name}
+        maxLength={24}
+        onChange={(e) => setName(e.target.value)}
+        onBlur={() => storage.set("wtName", name.trim())}
+        placeholder="Shown to others in the room"
+      />
+    </div>
+  );
+}
+
+// ── About ───────────────────────────────────────────────────────────────────
+function AboutSection() {
+  const [version, setVersion] = useState("");
+  useEffect(() => {
+    window.electron?.getAppVersion?.().then((v) => setVersion(v || ""));
+  }, []);
+  const open = (url) =>
+    window.electron?.openExternal ? window.electron.openExternal(url) : window.open(url, "_blank");
+  return (
+    <div className="ss-block ss-about">
+      <div className="ss-about-row">
+        <span className="ss-about-name">Superstream</span>
+        {version && <span className="ss-about-ver">v{version}</span>}
+      </div>
+      <p className="ss-desc">
+        Free software under the GNU General Public License v3.0. Based on
+        Streambert by truelockmc (GPL-3.0), modified: renamed, ported to Android
+        and Android TV, with a new player and interface.
+      </p>
+      <div className="ss-row">
+        <button className="btn btn-secondary" onClick={() => open("https://github.com/tezivindh/superstream")}>
+          Source code
+        </button>
+        <button className="btn btn-secondary" onClick={() => open("https://github.com/tezivindh/superstream/releases")}>
+          Release notes
+        </button>
+        <button className="btn btn-secondary" onClick={() => open("https://www.gnu.org/licenses/gpl-3.0.html")}>
+          License
+        </button>
+      </div>
+      <p className="ss-desc ss-small">
+        Titles, artwork and ratings from TMDB. This product uses the TMDB API but
+        is not endorsed or certified by TMDB.
+      </p>
+    </div>
+  );
+}
+
+// ── Profiles ────────────────────────────────────────────────────────────────
+function ProfilesSettings() {
+  const profiles = getProfiles();
+  const active = getActiveProfileId();
+  const [ask, setAsk] = useState(askOnStart);
+  const open = () => window.dispatchEvent(new Event("superstream:profiles-open"));
+  return (
+    <div className="ss-block">
+      <div className="ss-profiles">
+        {profiles.map((p) => (
+          <div key={p.id} className={`ss-profile${p.id === active ? " is-active" : ""}`}>
+            <ProfileAvatar profile={p} size={44} />
+            <div>
+              <div className="ss-toggle-row-label">{p.name}</div>
+              <div className="ss-toggle-row-desc">
+                {[p.id === active && "Watching now", p.kids && "Kids", p.pin && "PIN"].filter(Boolean).join(" · ") || " "}
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className="ss-row" style={{ marginTop: 14 }}>
+        <button className="btn btn-primary" onClick={open}>
+          Switch profile
+        </button>
+        <button className="btn btn-secondary" onClick={open}>
+          Add or manage profiles
+        </button>
+      </div>
+      <ToggleRow
+        label={`Ask "Who's watching?" when the app starts`}
+        description="Only when there's more than one profile."
+        value={ask}
+        onChange={(v) => {
+          setAsk(v);
+          setAskOnStart(v);
+        }}
+      />
+    </div>
   );
 }

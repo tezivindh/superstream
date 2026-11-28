@@ -7,7 +7,6 @@ export default function KeyboardShortcutsModal({ onClose }) {
     { keys: ["Ctrl", "F"], desc: t("shortcuts.openSearch") },
     { keys: ["Ctrl", "K"], desc: t("shortcuts.searchOnPage") },
     { keys: ["Esc"], desc: t("shortcuts.closeSearch") },
-    { keys: ["Ctrl", "Z"], desc: t("shortcuts.navigateBack") },
     { keys: ["Ctrl", "R"], desc: t("shortcuts.reloadApp") },
     { keys: ["?"], desc: t("shortcuts.showOverview") },
   ];
