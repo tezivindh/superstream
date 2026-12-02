@@ -108,7 +108,37 @@ export function useNativePlayerControls({
 
   useEffect(() => {
     if (!isAndroid) return;
+    const tryNextServer = (byUser) => {
+      const { currentSource: cur, sources: list = [] } = cb.current;
+      tried.current.add(cur);
+      const label = (id) => list.find((s) => s.id === id)?.label || id;
+      const start = Math.max(0, list.findIndex((s) => s.id === cur));
+      // try the servers that work best on this device first
+      const ordered = rankServers([...list.slice(start + 1), ...list.slice(0, start)].map((s) => s.id))
+        .map((id) => list.find((s) => s.id === id))
+        .filter(Boolean);
+      let next = ordered.find((s) => !tried.current.has(s.id));
+      // asked for another round after everything failed: start over
+      if (!next && byUser && ordered.length) {
+        tried.current = new Set([cur]);
+        next = ordered[0];
+      }
+      if (!next) {
+        StreamPlayer.showMessage({
+          text: "None of the servers could play this right now.",
+        }).catch(() => {});
+        return;
+      }
+      StreamPlayer.toast({
+        text: byUser ? `Trying ${next.label}…` : `${label(cur)} isn't working. Trying ${next.label}…`,
+      }).catch(() => {});
+      // Temporary switch: the user's preferred server stays the default.
+      cb.current.onPickSource?.(next.id, { persist: false });
+    };
+    const wrong = () => tryNextServer(false);
+    window.addEventListener("superstream:wrong-video", wrong);
     const offs = [
+      () => window.removeEventListener("superstream:wrong-video", wrong),
       onPlayerEvent("next", () => cb.current.onNext?.()),
       onPlayerEvent("pickSource", (d) => {
         tried.current = new Set();
@@ -124,28 +154,10 @@ export function useNativePlayerControls({
         storage.set(QUALITY_PROBE_KEY, probe);
       }),
       onPlayerEvent("pickEpisode", (d) => cb.current.onPickEpisode?.(d?.episode)),
-      onPlayerEvent("sourceFailed", () => {
-        const { currentSource: cur, sources: list = [] } = cb.current;
-        tried.current.add(cur);
-        const label = (id) => list.find((s) => s.id === id)?.label || id;
-        const start = Math.max(0, list.findIndex((s) => s.id === cur));
-        // try the servers that work best on this device first
-        const ordered = rankServers([...list.slice(start + 1), ...list.slice(0, start)].map((s) => s.id))
-          .map((id) => list.find((s) => s.id === id));
-        const next = ordered.find((s) => !tried.current.has(s.id));
-        if (!next) {
-          StreamPlayer.showMessage({
-            text:
-              "None of the servers could play this right now.\n\nPress Back and try again later.",
-          }).catch(() => {});
-          return;
-        }
-        StreamPlayer.toast({
-          text: `${label(cur)} isn't working. Trying ${next.label}…`,
-        }).catch(() => {});
-        // Temporary switch: the user's preferred server stays the default.
-        cb.current.onPickSource?.(next.id, { persist: false });
-      }),
+      // automatic: the server didn't start in time / failed to load
+      onPlayerEvent("sourceFailed", () => tryNextServer(false)),
+      // the user pressed "Try another server" on the loading cover
+      onPlayerEvent("nextSource", () => tryNextServer(true)),
     ];
     return () => offs.forEach((off) => off());
   }, []);

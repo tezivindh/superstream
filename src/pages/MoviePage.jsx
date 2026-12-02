@@ -77,6 +77,7 @@ import HiAnimeLoader from "../components/HiAnimeLoader";
 import { useTranslation } from "react-i18next";
 import i18n from "../i18n";
 import PlayerView from "../components/PlayerView";
+import DesktopPlayerControls from "../components/DesktopPlayerControls";
 import { capabilities, isAndroid, isTV } from "../platform";
 import AndroidSourcePicker from "../components/AndroidSourcePicker";
 import {
@@ -121,6 +122,8 @@ export default function MoviePage({
   downloads,
   onGoToDownloads,
   onSelect,
+  autoplay, // token from App: start playing once on open
+  onAutoplayDone,
 }) {
   const { t } = useTranslation();
   const [details, setDetails] = useState(null);
@@ -243,6 +246,7 @@ export default function MoviePage({
 
   // Age rating
   const [rating, setRating] = useState({ cert: null, minAge: null });
+  const [ratingReady, setRatingReady] = useState(false);
   const ageLimitSetting = useMemo(() => getAgeLimitSetting(storage), []);
   const ratingCountry = useMemo(() => getRatingCountry(storage), []);
   const restricted = isRestricted(rating.minAge, ageLimitSetting);
@@ -313,9 +317,12 @@ export default function MoviePage({
 
   useEffect(() => {
     let mounted = true;
-    fetchMovieRating(item.id, apiKey, ratingCountry).then((r) => {
-      if (mounted) setRating(r);
-    });
+    fetchMovieRating(item.id, apiKey, ratingCountry)
+      .then((r) => {
+        if (mounted) setRating(r);
+      })
+      .catch(() => {})
+      .finally(() => mounted && setRatingReady(true));
     return () => {
       mounted = false;
     };
@@ -779,6 +786,7 @@ export default function MoviePage({
     meta: {
       title,
       subtitle: year || "",
+      backdrop: d.backdrop_path ? imgUrl(d.backdrop_path, "w780") : null,
       sources: nativeSources,
       currentSource: playerSource,
       watchedThreshold,
@@ -786,7 +794,13 @@ export default function MoviePage({
   });
 
   // Smart server pick: learn whether this server plays
-  useServerScore({ playing, source: playerSource, titleKey: `movie_${item.id}`, webviewRef });
+  useServerScore({
+    playing,
+    source: playerSource,
+    titleKey: `movie_${item.id}`,
+    webviewRef,
+    expectedSecs: (d?.runtime || 0) * 60,
+  });
 
   // Watch Together: keep this movie in sync with the room
   useWatchSync({
@@ -835,6 +849,37 @@ export default function MoviePage({
     };
   }, [playing, playerSource]);
 
+  // Superstream fullscreen: the player fills the window (and the screen).
+  const toggleFullscreen = useCallback(() => {
+    setPlayerFullscreen((on) => {
+      const next = !on;
+      if (next) {
+        document.documentElement.setAttribute("data-player-fullscreen", "1");
+        document.documentElement.requestFullscreen?.().catch(() => {});
+      } else {
+        document.documentElement.removeAttribute("data-player-fullscreen");
+        if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+      }
+      return next;
+    });
+  }, []);
+  useEffect(() => {
+    const onChange = () => {
+      if (!document.fullscreenElement) {
+        setPlayerFullscreen(false);
+        document.documentElement.removeAttribute("data-player-fullscreen");
+      }
+    };
+    document.addEventListener("fullscreenchange", onChange);
+    return () => document.removeEventListener("fullscreenchange", onChange);
+  }, []);
+  useEffect(() => {
+    if (playing) return;
+    setPlayerFullscreen(false);
+    document.documentElement.removeAttribute("data-player-fullscreen");
+    if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+  }, [playing]);
+
   // ── PiP pop-out: navigate main webview away so only one stream is active ──
   useEffect(() => {
     if (!playing) return;
@@ -882,6 +927,27 @@ export default function MoviePage({
     today.setHours(0, 0, 0, 0);
     return new Date(d.release_date) > today;
   }, [d.release_date]);
+
+  // Autoplay request (Home: billboard Play / Continue Watching): start once
+  // the details (release date, age rating) are known.
+  const autoplayDoneRef = useRef(null);
+  useEffect(() => {
+    if (!autoplay || autoplayDoneRef.current === autoplay || !details || !ratingReady) return;
+    autoplayDoneRef.current = autoplay;
+    onAutoplayDone?.();
+    if (!restricted && !isUnreleased) handlePlay();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoplay, details, ratingReady, restricted, isUnreleased]);
+
+  // Desktop: the inline player may sit below the fold
+  useEffect(() => {
+    if (!playing || isAndroid) return;
+    const id = setTimeout(
+      () => playerWrapRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }),
+      60,
+    );
+    return () => clearTimeout(id);
+  }, [playing]);
 
   // Check if this movie is already downloaded or currently downloading
   const movieDownload = (downloads || []).find(
@@ -1026,7 +1092,7 @@ export default function MoviePage({
               <div className="nf-icon-actions">
                 <IconAction
                   icon={isSaved ? <BookmarkFillIcon /> : <BookmarkIcon />}
-                  label={isSaved ? "In My List" : "My List"}
+                  label={isSaved ? t("common.inMyList", "In My List") : t("common.myList", "My List")}
                   active={isSaved}
                   onClick={onSave}
                 />
@@ -1039,21 +1105,9 @@ export default function MoviePage({
                     onClick={() => setShowTrailer(true)}
                   />
                 )}
-                {!isUnreleased && (
-                  <IconAction
-                    icon={<WatchedIcon size={22} />}
-                    label={isWatched ? t("movie.watched") : t("movie.markWatched")}
-                    active={isWatched}
-                    onClick={() =>
-                      isWatched
-                        ? onMarkUnwatched?.(progressKey)
-                        : onMarkWatched?.(progressKey)
-                    }
-                  />
-                )}
                 <IconAction
                   icon={<PeopleIcon />}
-                  label="Watch Together"
+                  label={t("common.watchTogether", "Watch Together")}
                   onClick={openWatchTogether}
                 />
                 <MoreMenu
@@ -1066,7 +1120,7 @@ export default function MoviePage({
                     },
                     hasProgress &&
                       !isWatched && {
-                        label: "Reset progress",
+                        label: t("movie.resetProgress", "Reset progress"),
                         danger: true,
                         onClick: () => {
                           saveProgress(progressKey, 0);
@@ -1268,23 +1322,36 @@ export default function MoviePage({
                     : "visible",
               }}
             />
-            {/* Left-side overlay button group, flex row, no fixed px offsets */}
-            <div className="player-overlay-group">
-              <button
-                ref={sourceRef}
-                className="player-overlay-btn"
-                onClick={() => {
-                  const rect = sourceRef.current?.getBoundingClientRect();
-                  if (rect)
-                    setMenuPos({ top: rect.bottom + 6, left: rect.left });
-                  setShowSourceMenu((v) => !v);
-                }}
-                title={t("movie.changeSource")}
-              >
-                <SourceIcon />
-                {PLAYER_SOURCES.find((s) => s.id === playerSource)?.label ??
-                  t("movie.source")}
-              </button>
+            {/* Superstream controls + loading cover (Windows). The embed
+                page is reduced to its bare video (embed takeover). */}
+            {!isAndroid && (
+              <DesktopPlayerControls
+                webviewRef={webviewRef}
+                active={playing && !pipOpen}
+                loading={
+                  webviewLoading ||
+                  (sourceIsAsync(playerSource) && (resolvingUrl || !resolvedPlayerUrl))
+                }
+                loadKey={`${playerSource}|${dubMode}|${srcId.id || ""}|${resolvedPlayerUrl || ""}`}
+                contentKey={progressKey}
+                title={title}
+                subtitle={year || ""}
+                backdrop={d.backdrop_path ? imgUrl(d.backdrop_path, "w1280") : null}
+                sources={PLAYER_SOURCES}
+                currentSource={playerSource}
+                onPickSource={pickSource}
+                onBack={() => setPlaying(false)}
+                fullscreen={playerFullscreen}
+                onToggleFullscreen={toggleFullscreen}
+                error={
+                  srcId.error
+                    ? t("movie.couldNotResolveId", { idLabel: srcId.idLabel })
+                    : sourceIsAsync(playerSource) && resolveError && !resolvingUrl
+                      ? t("movie.notFoundOnHiAnime")
+                      : null
+                }
+                extras={
+                  <>
               {/* Sub/Dub toggle: HiAnime, and anime-capable sources (Vidnest) on anime titles */}
               {(sourceIsAsync(playerSource) ||
                 (isAnime && sourceSupportsAnime(playerSource))) && (
@@ -1354,38 +1421,6 @@ export default function MoviePage({
                   <PopOutIcon />
                 </button>
               )}
-            </div>
-            {showSourceMenu && menuPos && (
-              <div
-                className="source-dropdown source-dropdown--fixed"
-                style={{ top: menuPos.top, left: menuPos.left }}
-                onClick={(e) => e.stopPropagation()}
-              >
-                {PLAYER_SOURCES.map((src) => (
-                  <button
-                    key={src.id}
-                    className={
-                      "source-dropdown__item" +
-                      (playerSource === src.id
-                        ? " source-dropdown__item--active"
-                        : "")
-                    }
-                    onClick={() => {
-                      setShowSourceMenu(false);
-                      pickSource(src.id);
-                    }}
-                  >
-                    <span>{src.label}</span>
-                    {src.tag && (
-                      <span className="source-dropdown__tag">{src.tag}</span>
-                    )}
-                    {src.note && (
-                      <span className="source-dropdown__note">{src.note}</span>
-                    )}
-                  </button>
-                ))}
-              </div>
-            )}
             {capabilities.downloads && (
               <button
                 className="player-overlay-btn"
@@ -1430,6 +1465,10 @@ export default function MoviePage({
                 )}
               </button>
             )}
+                  </>
+                }
+              />
+            )}
           </div>
 
           {displayPct > 0 && (
@@ -1445,23 +1484,6 @@ export default function MoviePage({
               </span>
             </div>
           )}
-          <div className="progress-mark-row">
-            <span
-              style={{ fontSize: 12, color: "var(--text3)", marginRight: 4 }}
-            >
-              {t("movie.markProgress")}
-            </span>
-            {[25, 50, 75, 100].map((p) => (
-              <button
-                key={p}
-                className="btn btn-ghost"
-                style={{ padding: "5px 14px", fontSize: 12 }}
-                onClick={() => saveProgress(progressKey, p)}
-              >
-                {p}%
-              </button>
-            ))}
-          </div>
         </div>
       )}
 

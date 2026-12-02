@@ -140,6 +140,8 @@
     return true;
   }
   function autoStart() {
+    // ExoPlayer plays the stream: never start the embed's copy again
+    if (window.__sbNativeOn) return;
     var v = findVideo();
     if (v) {
       if (v.paused && !v.__sbUserPaused && v.duration > 120 && Date.now() - pageStart < 20000) {
@@ -173,9 +175,29 @@
     return v.currentTime;
   }
 
+  // The site loads a track's lines only when it is turned on: turn it on
+  // (hidden), wait for the cues, hand them to native as WebVTT.
+  function vttTime(s) {
+    var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = (s % 60).toFixed(3);
+    return (h < 10 ? "0" : "") + h + ":" + (m < 10 ? "0" : "") + m + ":" + (x < 10 ? "0" : "") + x;
+  }
+  function fetchSub(v, id) {
+    if (!window.__sbFetchSubText) return post({ type: "subs", vtt: "" });
+    window.__sbFetchSubText(v, id, function (vtt, label, lang) {
+      post({ type: "subs", label: label || "Subtitles", lang: lang || "", vtt: vtt || "" });
+    });
+  }
+  var reportN = 0;
+
   function report() {
     var v = findVideo();
     if (!v) return;
+    var tracks = null;
+    if (reportN++ % 4 === 0) {
+      try {
+        tracks = window.__sbTrackInfo ? window.__sbTrackInfo(v) : null;
+      } catch (e) {}
+    }
     track(v);
     maybeResume(v);
     post({
@@ -184,6 +206,10 @@
       duration: v.duration,
       paused: v.paused,
       buffered: bufferedEnd(v),
+      // a plain file (mp4/webm) can be played natively too; blob: (MSE) can't
+      src: /^https?:/.test(v.currentSrc || "") ? v.currentSrc : "",
+      page: location.href,
+      tracks: tracks,
       vw: v.videoWidth || 0,
       vh: v.videoHeight || 0,
       rate: v.playbackRate || 1,
@@ -193,6 +219,31 @@
   }
   // Twice a second keeps the native seek bar smooth.
   setInterval(report, 500);
+
+  // ── Silence (native player owns playback) ───────────────────────────────
+  // Every video in every frame stays paused + muted, ads and previews too
+  // (they have no finite duration, so progress never reports them).
+  function silenceNow() {
+    if (!window.__sbNativeOn) return;
+    var vids = document.getElementsByTagName("video");
+    for (var i = 0; i < vids.length; i++) {
+      try {
+        vids[i].muted = true;
+        if (!vids[i].paused) vids[i].pause();
+      } catch (e) {}
+    }
+  }
+  window.__sbSilence = function (on) {
+    window.__sbNativeOn = !!on;
+    silenceNow();
+    for (var i = 0; i < window.frames.length; i++) {
+      try {
+        window.frames[i].postMessage({ __sbSilence: !!on }, "*");
+      } catch (e) {}
+    }
+  };
+  setInterval(silenceNow, 500);
+  document.addEventListener("play", silenceNow, true);
 
   // ── Commands from native controls ───────────────────────────────────────
   // Arrive on this frame's sbBridge (native keeps the reply channel of the
@@ -223,10 +274,18 @@
         case "rate":
           v.playbackRate = +c.r || 1;
           break;
+        case "fetchSub":
+          fetchSub(v, String(c.id || ""));
+          break;
+        case "track":
+          if (window.__sbSelectTrack) window.__sbSelectTrack(v, c.kind, c.id);
+          reportN = 0; // send the new selection with the next report
+          break;
         case "mute": // native player took over; keep this copy silent
           v.muted = true;
           break;
-        case "unmute":
+        case "unmute": // back on the embed: stop silencing this frame
+          window.__sbNativeOn = false;
           v.muted = false;
           break;
         default:
@@ -335,13 +394,18 @@
         e.stopPropagation();
       } else if (window.frames.length) {
         forward(e.key);
-        e.preventDefault();
+        // site's player mode: arrows must still move focus on the page
+        if (!window.__sbTakeoverOff) e.preventDefault();
       }
     },
     true,
   );
 
   window.addEventListener("message", function (e) {
+    if (e.data && typeof e.data.__sbSilence === "boolean") {
+      window.__sbSilence(e.data.__sbSilence);
+      return;
+    }
     var c = e.data && e.data.__sbCmd;
     if (c) {
       if (!runCommand(c)) relayCommand(c);

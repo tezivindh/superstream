@@ -63,6 +63,7 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
@@ -86,10 +87,18 @@ public class StreamPlayerPlugin extends Plugin {
 
     private static final String TAG = "StreamPlayer";
     private static final String PIP_ACTION = "app.superstream.PIP_TOGGLE";
-    private static final long WATCHDOG_MS = 25000;
+    private static final long WATCHDOG_MS = 15000;
 
     private PlayerConfig config;
     private String injectScript = "";
+    private String takeoverScript = "";
+    private boolean sitePlayer;          // user chose the site's own player (takeover off)
+    private double embedDuration;        // duration the embed reported, to check the captured stream
+    private String streamKind = "hls";   // hls | dash | file
+    private String backdropUrl;          // loaded into the cover
+    private volatile JSONObject embedTracks; // audio/subtitle tracks of the embed's own player
+    // subtitle files the embed loaded: handed to ExoPlayer as extra tracks
+    private final List<String> subUrls = Collections.synchronizedList(new ArrayList<>());
 
     private FrameLayout container;
     private WebView webView;
@@ -145,6 +154,7 @@ public class StreamPlayerPlugin extends Plugin {
         instance = this;
         config = PlayerConfig.load(getContext());
         injectScript = readAsset("stream-player-inject.js");
+        takeoverScript = readAsset("embed-takeover.js");
     }
 
     /** Used by MainActivity to decide on phone picture-in-picture. */
@@ -209,8 +219,9 @@ public class StreamPlayerPlugin extends Plugin {
             try {
                 ensurePlayer();
                 installFrameScripts(startAt);
-                showSpinner(true);
                 showError(null);
+                showSpinner(overlay == null || sitePlayer);
+                if (overlay != null && !sitePlayer) overlay.showCover(null);
                 applyUserAgent(ua);
                 reportedMedia.clear();
                 lastProgress = null;
@@ -221,6 +232,10 @@ public class StreamPlayerPlugin extends Plugin {
                 stopNative(false);
                 streamUrl = null;
                 streamHeaders = null;
+                streamKind = "hls";
+                embedDuration = 0;
+                embedTracks = null;
+                subUrls.clear();
                 exoTried = false;
                 streamInfoSent = false;
                 openStartAt = startAt;
@@ -229,7 +244,7 @@ public class StreamPlayerPlugin extends Plugin {
                 main.removeCallbacks(watchdog);
                 main.postDelayed(watchdog, WATCHDOG_MS);
                 webView.loadUrl(url);
-                webView.requestFocus();
+                if (!isTv(getContext()) || sitePlayer) webView.requestFocus();
                 call.resolve();
             } catch (Exception e) {
                 Log.e(TAG, "open failed", e);
@@ -280,6 +295,7 @@ public class StreamPlayerPlugin extends Plugin {
             meta = m;
             if (overlay != null) overlay.setMeta(m);
             if (exo != null) exo.applyPrefs(m);
+            loadBackdrop(m.optString("backdrop", ""));
             call.resolve();
         });
     }
@@ -391,12 +407,30 @@ public class StreamPlayerPlugin extends Plugin {
                 @Override public void event(String name, JSONObject data) {
                     notifyListeners(name, toJS(data));
                 }
-                @Override public JSONObject tracks() { return exo != null ? exo.trackInfo() : null; }
+                @Override public JSONObject tracks() { return exo != null ? nativeTracks() : embedTracks; }
                 @Override public void selectTrack(String kind, String id) {
-                    if (exo != null) exo.selectTrack(kind, id);
+                    if (exo != null && id.startsWith("embed:")) {
+                        // the site's subtitle: ask it to load the lines, then add them natively
+                        JSONObject c = cmd("fetchSub");
+                        put(c, "id", id.substring(6));
+                        sendToFrame(c);
+                        if (overlay != null) overlay.toast("Loading subtitles…");
+                        return;
+                    }
+                    if (exo != null) {
+                        exo.selectTrack(kind, id);
+                        return;
+                    }
+                    JSONObject c = cmd("track");
+                    put(c, "kind", kind);
+                    put(c, "id", id);
+                    sendToFrame(c);
                 }
+                @Override public void sitePlayer(boolean on) { setSitePlayer(on); }
             }, isTv(activity));
             overlay.setMeta(meta);
+            backdropUrl = null;
+            loadBackdrop(meta.optString("backdrop", ""));
             container.addView(overlay, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         }
@@ -471,6 +505,7 @@ public class StreamPlayerPlugin extends Plugin {
         lastProgress = null;
         videoFrame = null;
         videoW = videoH = 0;
+        sitePlayer = false;
         unregisterPipReceiver();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             try {
@@ -498,7 +533,9 @@ public class StreamPlayerPlugin extends Plugin {
 
     private void installFrameScripts(double startAt) {
         String bootstrap = "window.__SB_SITE_CSS=" + config.siteCssJson() + ";\n"
-                + "window.__SB_START_AT=" + (startAt > 0 ? startAt : 0) + ";\n" + injectScript;
+                + "window.__SB_START_AT=" + (startAt > 0 ? startAt : 0) + ";\n"
+                + "window.__sbTakeoverOff=" + sitePlayer + ";\n"
+                + takeoverScript + "\n" + injectScript;
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             if (startScript != null) startScript.remove();
             startScript = WebViewCompat.addDocumentStartJavaScript(webView, bootstrap, Collections.singleton("*"));
@@ -510,11 +547,42 @@ public class StreamPlayerPlugin extends Plugin {
 
     /** Full-screen message instead of a black page when a source can't load. */
     private void showError(String msg) {
+        if (msg != null && overlay != null && !sitePlayer) {
+            overlay.coverError(msg);
+            showSpinner(false);
+            return;
+        }
         if (errorView == null) return;
         errorView.setText(msg == null ? "" : msg);
         errorView.setVisibility(msg == null ? View.GONE : View.VISIBLE);
         if (msg != null) showSpinner(false);
     }
+
+    /**
+     * "Use the site's player": takeover off in every frame, cover gone, the
+     * embed page takes touches. Off again when the user goes back to
+     * Superstream controls.
+     */
+    private void setSitePlayer(boolean on) {
+        sitePlayer = on;
+        if (webView == null) return;
+        webView.evaluateJavascript("window.__sbSetTakeover&&window.__sbSetTakeover(" + !on + ")", null);
+        if (on) {
+            showSpinner(false);
+            if (errorView != null) errorView.setVisibility(View.GONE);
+            main.removeCallbacks(watchdog);
+            webView.requestFocus();
+        }
+    }
+
+    private final Runnable hideCover = () -> { if (overlay != null) overlay.hideCover(); };
+
+    private final Runnable lateSubs = () -> {
+        if (exo == null) return;
+        List<String> s;
+        synchronized (subUrls) { s = new ArrayList<>(subUrls); }
+        exo.setSubtitles(s);
+    };
 
     private void showSpinner(boolean show) {
         if (spinner != null) spinner.setVisibility(show ? View.VISIBLE : View.GONE);
@@ -566,13 +634,22 @@ public class StreamPlayerPlugin extends Plugin {
                 main.post(() -> { if (overlay != null) overlay.onEnded(); });
                 return;
             }
+            if ("subs".equals(type)) {
+                onEmbedSubs(o);
+                return;
+            }
             if (!"progress".equals(type)) return;
+            JSONObject tr0 = o.optJSONObject("tracks");
+            if (tr0 != null) embedTracks = tr0; // keep the site's list while ExoPlayer plays too
             double duration = o.optDouble("duration", 0);
             if (!(duration > 0) || Double.isInfinite(duration)) return;
             boolean paused = o.optBoolean("paused", false);
             if (exo != null) {
                 // Native player owns playback: keep the embed's copy silent.
-                if (!paused) main.post(() -> { JSONObject q = cmd("pause"); sendToFrameVia(frame, q); });
+                if (!paused) main.post(() -> {
+                    sendToFrameVia(frame, cmd("mute"));
+                    sendToFrameVia(frame, cmd("pause"));
+                });
                 return;
             }
             // Prefer a playing video over a paused one (ads / previews).
@@ -595,11 +672,32 @@ public class StreamPlayerPlugin extends Plugin {
             lastProgressAt = System.currentTimeMillis();
             videoFrame = frame;
             double buffered = o.optDouble("buffered", ct);
+            if (duration >= 90) embedDuration = duration;
+            JSONObject tr = o.optJSONObject("tracks");
+            if (tr != null) embedTracks = tr;
+            String src = o.optString("src", "");
+            if (streamUrl == null && !exoTried && duration >= 90 && src.startsWith("http")) {
+                Map<String, String> h = new HashMap<>();
+                String cookie = CookieManager.getInstance().getCookie(src);
+                if (cookie != null) h.put("Cookie", cookie);
+                if (openUserAgent != null) h.put("User-Agent", openUserAgent);
+                String page = o.optString("page", "");
+                if (page.startsWith("http")) h.put("Referer", page);
+                streamHeaders = h;
+                streamKind = "file";
+                streamUrl = src;
+            }
             int vw = o.optInt("vw", 0), vh = o.optInt("vh", 0);
             double rate = o.optDouble("rate", 1);
             main.post(() -> {
                 onProgressUi(ct, duration, paused, buffered, vw, vh, rate);
                 if (duration >= 90) maybeStartNative();
+                // The main video plays in the embed (no native stream): lift the
+                // cover once the takeover has stripped the page (it checks every 400 ms).
+                if (exo == null && duration >= 90 && !paused && ct > 0.3) {
+                    main.removeCallbacks(hideCover);
+                    main.postDelayed(hideCover, 600);
+                }
             });
         } catch (Exception ignored) {}
     }
@@ -627,6 +725,87 @@ public class StreamPlayerPlugin extends Plugin {
 
     // ── Native player (ExoPlayer) ──────────────────────────────────────────────
 
+    /** Title backdrop for the loading cover (small, fetched once per URL). */
+    private void loadBackdrop(String url) {
+        if (url.isEmpty() || url.equals(backdropUrl)) return;
+        backdropUrl = url;
+        new Thread(() -> {
+            try (okhttp3.Response r = NetBypass.httpClient().newCall(
+                    new okhttp3.Request.Builder().url(url).build()).execute()) {
+                if (!r.isSuccessful() || r.body() == null) return;
+                android.graphics.Bitmap b = android.graphics.BitmapFactory.decodeStream(r.body().byteStream());
+                if (b == null) return;
+                main.post(() -> {
+                    if (overlay != null && url.equals(backdropUrl)) overlay.setCoverBackdrop(b);
+                });
+            } catch (Exception e) {
+                Log.w(TAG, "backdrop", e);
+            }
+        }, "cover-backdrop").start();
+    }
+
+    /**
+     * ExoPlayer's tracks plus the site player's subtitle tracks it doesn't
+     * have (picked ones are copied over on demand: "embed:<id>").
+     */
+    private JSONObject nativeTracks() {
+        JSONObject t = exo.trackInfo();
+        JSONObject et = embedTracks;
+        JSONArray site = et == null ? null : et.optJSONArray("text");
+        if (site == null || site.length() == 0) return t;
+        try {
+            java.util.Set<String> have = exo.textLabels();
+            JSONArray text = t.optJSONArray("text");
+            if (text == null) { text = new JSONArray(); t.put("text", text); }
+            if (text.length() == 0) {
+                JSONObject off = new JSONObject();
+                off.put("id", "off"); off.put("label", "Off"); off.put("selected", true); off.put("playable", true);
+                text.put(off);
+            }
+            for (int i = 0; i < site.length(); i++) {
+                JSONObject s = site.optJSONObject(i);
+                if (s == null || "off".equals(s.optString("id")) || have.contains(s.optString("label"))) continue;
+                JSONObject x = new JSONObject();
+                x.put("id", "embed:" + s.optString("id"));
+                x.put("label", s.optString("label"));
+                x.put("selected", false);
+                x.put("playable", true);
+                text.put(x);
+            }
+        } catch (Exception ignored) {}
+        return t;
+    }
+
+    /** Lines of a subtitle track the site loaded for us: file → ExoPlayer. */
+    private void onEmbedSubs(JSONObject o) {
+        String vtt = o.optString("vtt", "");
+        String label = o.optString("label", "Subtitles");
+        String lang0 = o.optString("lang", "");
+        String lang = lang0.isEmpty() ? null : lang0;
+        if (vtt.length() < 10) {
+            main.post(() -> { if (overlay != null) overlay.toast("Couldn't load those subtitles"); });
+            return;
+        }
+        try {
+            java.io.File dir = new java.io.File(getContext().getCacheDir(), "subs");
+            dir.mkdirs();
+            java.io.File f = new java.io.File(dir, Integer.toHexString((label + vtt.length()).hashCode()) + ".vtt");
+            try (java.io.FileOutputStream out = new java.io.FileOutputStream(f)) {
+                out.write(vtt.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            }
+            String uri = Uri.fromFile(f).toString();
+            main.post(() -> { if (exo != null) exo.addSubtitleFile(uri, label, lang); });
+        } catch (Exception e) {
+            Log.w(TAG, "subs", e);
+        }
+    }
+
+    /** Every frame: keep (or stop keeping) all of its videos paused + muted. */
+    private void silenceEmbed(boolean on) {
+        if (webView == null) return;
+        webView.evaluateJavascript("window.__sbSilence&&window.__sbSilence(" + on + ")", null);
+    }
+
     private void sendToFrameVia(JavaScriptReplyProxy frame, JSONObject c) {
         try {
             if (frame != null) frame.postMessage(c.toString());
@@ -646,10 +825,13 @@ public class StreamPlayerPlugin extends Plugin {
         double start = lp != null ? lp.optDouble("currentTime", openStartAt) : openStartAt;
         // Quiet the embed's own player; it stays loaded as the fallback.
         JSONObject q = cmd("pause");
-        sendToFrame(q);
         sendToFrame(cmd("mute"));
+        sendToFrame(q);
+        silenceEmbed(true);
         try {
-            exo = new ExoController(getContext(), streamUrl, new HashMap<>(streamHeaders), start,
+            List<String> subs;
+            synchronized (subUrls) { subs = new ArrayList<>(subUrls); }
+            exo = new ExoController(getContext(), streamUrl, streamKind, new HashMap<>(streamHeaders), subs, start,
                     new ExoController.Listener() {
                         @Override public void onProgress(double ct, double dur, boolean paused, double buf, int vw, int vh) {
                             JSObject p = new JSObject();
@@ -661,19 +843,30 @@ public class StreamPlayerPlugin extends Plugin {
                             lastProgress = p;
                             lastProgressAt = System.currentTimeMillis();
                             onProgressUi(ct, dur, paused, buf, vw, vh, wantedRate);
+                            // Captured the wrong stream (an ad / preview playlist)?
+                            double ed = embedDuration;
+                            if (ed > 0 && dur > 0 && Math.abs(dur - ed) > Math.max(60, ed * 0.1)) {
+                                onFailed("duration mismatch " + Math.round(dur) + " vs " + Math.round(ed), ct);
+                                return;
+                            }
+                            if (!paused && ct > 0) main.post(hideCover);
+                        }
+                        @Override public void onBuffering(boolean b) {
+                            if (overlay != null) overlay.setBuffering(b);
                         }
                         @Override public void onEnded() {
                             if (overlay != null) overlay.onEnded();
                         }
                         @Override public void onFailed(String reason, double position) {
                             Log.w(TAG, "native playback failed (" + reason + "), back to embed");
+                            if (exo == null) return;
                             stopNative(true);
+                            silenceEmbed(false);
                             JSONObject seek = cmd("seek");
                             put(seek, "t", position);
                             sendToFrame(cmd("unmute"));
                             sendToFrame(seek);
                             sendToFrame(cmd("play"));
-                            if (overlay != null) overlay.toast("Using the server's player for this title");
                             JSObject ev = new JSObject();
                             ev.put("reason", reason);
                             notifyListeners("nativeFailed", ev);
@@ -694,9 +887,11 @@ public class StreamPlayerPlugin extends Plugin {
             container.addView(exo.view(), idx, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             webView.setVisibility(View.INVISIBLE);
+            if (overlay != null) overlay.setNativeActive(true);
         } catch (Exception e) {
             Log.w(TAG, "native player start failed", e);
             stopNative(true);
+            silenceEmbed(false);
             sendToFrame(cmd("unmute"));
             sendToFrame(cmd("play"));
         }
@@ -709,7 +904,10 @@ public class StreamPlayerPlugin extends Plugin {
             exo.release();
             exo = null;
         }
-        if (overlay != null) overlay.onTracks(null);
+        if (overlay != null) {
+            overlay.onTracks(null);
+            overlay.setNativeActive(false);
+        }
         if (webView != null && (showEmbed || webView.getVisibility() != View.VISIBLE)) {
             webView.setVisibility(View.VISIBLE);
         }
@@ -723,10 +921,18 @@ public class StreamPlayerPlugin extends Plugin {
             String url = req.getUrl().toString();
             String lower = url.toLowerCase();
             String host = req.getUrl().getHost();
-            boolean isM3u8 = lower.contains(".m3u8");
+            boolean isMpd = lower.contains(".mpd");
+            boolean isM3u8 = lower.contains(".m3u8") || isMpd;
             boolean isVtt = lower.contains(".vtt");
             if (isM3u8 || isVtt) {
                 if (config.isBlockedHost(host)) return block(host);
+                if (isVtt && !lower.matches(".*(thumb|sprite|preview|storyboard).*")
+                        && !subUrls.contains(url) && subUrls.size() < 16) {
+                    subUrls.add(url);
+                    // already playing natively: add them once the burst is over
+                    main.removeCallbacks(lateSubs);
+                    main.postDelayed(lateSubs, 2000);
+                }
                 if (reportedMedia.add(url)) {
                     JSObject ev = new JSObject();
                     ev.put("url", url);
@@ -739,6 +945,7 @@ public class StreamPlayerPlugin extends Plugin {
                     if (cookie != null && !h.containsKey("Cookie")) h.put("Cookie", cookie);
                     if (!h.containsKey("User-Agent") && openUserAgent != null) h.put("User-Agent", openUserAgent);
                     streamHeaders = h;
+                    streamKind = isMpd ? "dash" : "hls";
                     streamUrl = url;
                     // Start natively once the main video plays, or after 4 s.
                     main.postDelayed(switchFallback, 4000);

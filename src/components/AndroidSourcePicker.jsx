@@ -5,8 +5,10 @@ import { createPortal } from "react-dom";
 import { serverBadges } from "../utils/serverScore";
 import { setGamepadFocus } from "../utils/gamepadSpatialNav";
 import { isTV } from "../platform";
+import { useTranslation } from "react-i18next";
 
 export default function AndroidSourcePicker({ sources, value, onPick }) {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const activeRef = useRef(null);
   const triggerRef = useRef(null);
@@ -28,10 +30,10 @@ export default function AndroidSourcePicker({ sources, value, onPick }) {
         ref={triggerRef}
         className="btn btn-secondary nf-server-btn"
         onClick={() => setOpen(true)}
-        aria-label={`Server: ${current?.label ?? "choose"}`}
+        aria-label={`${t("nf.server", "Server")}: ${current?.label ?? t("nf.choose", "Choose")}`}
       >
-        <span className="nf-server-label">Server</span>
-        <span className="nf-server-name">{current?.label ?? "Choose"}</span>
+        <span className="nf-server-label">{t("nf.server", "Server")}</span>
+        <span className="nf-server-name">{current?.label ?? t("nf.choose", "Choose")}</span>
         <span aria-hidden="true">▾</span>
       </button>
       {open &&
@@ -41,7 +43,7 @@ export default function AndroidSourcePicker({ sources, value, onPick }) {
               className="source-sheet__panel"
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="source-sheet__title">Server</div>
+              <div className="source-sheet__title">{t("nf.server", "Server")}</div>
               {(() => {
                 const badges = serverBadges(sources.map((x) => x.id));
                 return sources.map((src) => (
@@ -73,7 +75,7 @@ export default function AndroidSourcePicker({ sources, value, onPick }) {
                 data-gamepad-close
                 onClick={() => close()}
               >
-                Close
+                {t("nf.close", "Close")}
               </button>
             </div>
           </div>,

@@ -86,6 +86,7 @@ import { useSourceId } from "../utils/useSourceId";
 import { setPlayerGamepadActive } from "../utils/gamepadPlayerState";
 import HiAnimeLoader from "../components/HiAnimeLoader";
 import PlayerView from "../components/PlayerView";
+import DesktopPlayerControls from "../components/DesktopPlayerControls";
 import { capabilities, isAndroid, isTV } from "../platform";
 import AndroidSourcePicker from "../components/AndroidSourcePicker";
 import {
@@ -457,6 +458,8 @@ export default function TVPage({
   onGoToDownloads,
   onEpisodeChange,
   onSelect,
+  autoplay, // token from App: start playing once on open
+  onAutoplayDone,
 }) {
   const { t } = useTranslation();
   const [details, setDetails] = useState(null);
@@ -572,6 +575,7 @@ export default function TVPage({
 
   // Age rating
   const [rating, setRating] = useState({ cert: null, minAge: null });
+  const [ratingReady, setRatingReady] = useState(false);
   const ageLimitSetting = useMemo(() => getAgeLimitSetting(storage), []);
   const ratingCountry = useMemo(() => getRatingCountry(storage), []);
   const restricted = isRestricted(rating.minAge, ageLimitSetting);
@@ -689,9 +693,12 @@ export default function TVPage({
 
   useEffect(() => {
     let mounted = true;
-    fetchTVRating(item.id, apiKey, ratingCountry).then((r) => {
-      if (mounted) setRating(r);
-    });
+    fetchTVRating(item.id, apiKey, ratingCountry)
+      .then((r) => {
+        if (mounted) setRating(r);
+      })
+      .catch(() => {})
+      .finally(() => mounted && setRatingReady(true));
     return () => {
       mounted = false;
     };
@@ -1725,8 +1732,43 @@ export default function TVPage({
       // Never autoplay an episode that has not aired yet
       return isUnreleased(candidate.air_date) ? null : candidate;
     }
+    // Season finale: episode 1 of the next season (if it has aired)
+    if (idx === currentSeasonEpisodes.length - 1) {
+      const nextSeason = (seasons || [])
+        .filter((x) => x.season_number > selectedSeason)
+        .sort((a, b) => a.season_number - b.season_number)[0];
+      if (nextSeason && !(nextSeason.air_date && isUnreleased(nextSeason.air_date)))
+        return {
+          __season: nextSeason.season_number,
+          episode_number: 1,
+          name: nextSeason.name || "",
+          air_date: nextSeason.air_date || null,
+          still_path: null,
+        };
+    }
     return null;
-  }, [selectedEp, currentSeasonEpisodes]);
+  }, [selectedEp, currentSeasonEpisodes, seasons, selectedSeason]);
+
+  // Play an episode, switching season first for the season-finale rollover
+  // (the season's episodes load, then its first episode starts).
+  const pendingSeasonPlayRef = useRef(null);
+  const playNextOrSeason = useCallback(
+    (ep) => {
+      if (ep?.__season != null) {
+        pendingSeasonPlayRef.current = ep.__season;
+        setSelectedSeason(ep.__season);
+        return;
+      }
+      playEpisode(ep);
+    },
+    [playEpisode],
+  );
+  useEffect(() => {
+    const want = pendingSeasonPlayRef.current;
+    if (want == null || want !== selectedSeason || loadingSeason || !currentSeasonEpisodes?.length) return;
+    pendingSeasonPlayRef.current = null;
+    playEpisode(currentSeasonEpisodes[0]);
+  }, [currentSeasonEpisodes, selectedSeason, loadingSeason, playEpisode]);
 
   const {
     autoplayCountdown,
@@ -1736,7 +1778,7 @@ export default function TVPage({
     cancelAutoplay,
     playNow,
     resetAutoplay,
-  } = useAutoplay({ nextEp, playEpisode, restricted });
+  } = useAutoplay({ nextEp, playEpisode: playNextOrSeason, restricted });
 
   useEffect(() => {
     resetAutoplayRef.current = resetAutoplay;
@@ -1764,7 +1806,7 @@ export default function TVPage({
     currentSource: playerSource,
     sources: nativeSources,
     onPickSource: pickSource,
-    onNext: () => nextEp && playEpisode(nextEp),
+    onNext: () => nextEp && playNextOrSeason(nextEp),
     onPickEpisode: (n) => {
       const ep = currentSeasonEpisodes?.find((e) => e.episode_number === n);
       if (ep) playEpisode(ep);
@@ -1774,6 +1816,7 @@ export default function TVPage({
       subtitle: selectedEp
         ? `S${selectedSeason}:E${selectedEp.episode_number}${selectedEp.name ? " · " + selectedEp.name : ""}`
         : "",
+      backdrop: d.backdrop_path ? imgUrl(d.backdrop_path, "w780") : null,
       sources: nativeSources,
       currentSource: playerSource,
       watchedThreshold,
@@ -1792,7 +1835,13 @@ export default function TVPage({
         : null,
       next:
         nextEp && !restricted
-          ? { e: nextEp.episode_number, name: nextEp.name || "" }
+          ? {
+              e: nextEp.episode_number,
+              name:
+                nextEp.__season != null
+                  ? `S${nextEp.__season}:E1${nextEp.name ? " · " + nextEp.name : ""}`
+                  : nextEp.name || "",
+            }
           : null,
       autoplayEnabled: storage.get(STORAGE_KEYS.AUTOPLAY_NEXT_ENABLED) ?? true,
       autoplaySeconds: storage.get(STORAGE_KEYS.AUTOPLAY_NEXT_DURATION) ?? 5,
@@ -1811,7 +1860,13 @@ export default function TVPage({
   });
 
   // Smart server pick: learn whether this server plays
-  useServerScore({ playing, source: playerSource, titleKey: `tv_${item.id}`, webviewRef });
+  useServerScore({
+    playing,
+    source: playerSource,
+    titleKey: `tv_${item.id}`,
+    webviewRef,
+    expectedSecs: (selectedEp?.runtime || 0) * 60,
+  });
 
   // Watch Together: keep this episode in sync with the room
   useWatchSync({
@@ -1858,6 +1913,66 @@ export default function TVPage({
       document.documentElement.removeAttribute("data-player-fullscreen");
     };
   }, [playing, playerSource]);
+
+  // Superstream fullscreen: the player fills the window (and the screen).
+  const toggleFullscreen = useCallback(() => {
+    setPlayerFullscreen((on) => {
+      const next = !on;
+      if (next) {
+        document.documentElement.setAttribute("data-player-fullscreen", "1");
+        document.documentElement.requestFullscreen?.().catch(() => {});
+      } else {
+        document.documentElement.removeAttribute("data-player-fullscreen");
+        if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+      }
+      return next;
+    });
+  }, []);
+  useEffect(() => {
+    const onChange = () => {
+      if (!document.fullscreenElement) {
+        setPlayerFullscreen(false);
+        document.documentElement.removeAttribute("data-player-fullscreen");
+      }
+    };
+    document.addEventListener("fullscreenchange", onChange);
+    return () => document.removeEventListener("fullscreenchange", onChange);
+  }, []);
+  useEffect(() => {
+    if (playing) {
+      // the inline player may sit below the fold
+      if (!isAndroid) {
+        const id = setTimeout(
+          () => playerWrapRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }),
+          60,
+        );
+        return () => clearTimeout(id);
+      }
+      return;
+    }
+    if (pendingSeasonPlayRef.current != null) return; // season rollover in progress
+    setPlayerFullscreen(false);
+    document.documentElement.removeAttribute("data-player-fullscreen");
+    if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+  }, [playing]);
+
+  // Autoplay request (Home: billboard Play / Continue Watching): once the
+  // episodes are known, play the episode asked for, else the one to resume.
+  const autoplayDoneRef = useRef(null);
+  useEffect(() => {
+    if (!autoplay || autoplayDoneRef.current === autoplay) return;
+    if (loading || loadingSeason || !ratingReady || !currentSeasonEpisodes?.length) return;
+    const wanted =
+      item.episode != null && Number(item.season ?? selectedSeason) === selectedSeason
+        ? currentSeasonEpisodes.find((e) => e.episode_number === Number(item.episode))
+        : null;
+    const ep = wanted || tvPlayTarget?.ep;
+    if (!ep) return;
+    autoplayDoneRef.current = autoplay;
+    onAutoplayDone?.();
+    if (!restricted) playEpisode(ep);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoplay, loading, loadingSeason, ratingReady, currentSeasonEpisodes, selectedSeason, tvPlayTarget, restricted]);
 
   // ── PiP pop-out: navigate main webview away so only one stream is active ──
   useEffect(() => {
@@ -1997,7 +2112,7 @@ export default function TVPage({
                   <div className="nf-icon-actions">
                     <IconAction
                       icon={isSaved ? <BookmarkFillIcon /> : <BookmarkIcon />}
-                      label={isSaved ? "In My List" : "My List"}
+                      label={isSaved ? t("common.inMyList", "In My List") : t("common.myList", "My List")}
                       active={isSaved}
                       onClick={onSave}
                     />
@@ -2012,7 +2127,7 @@ export default function TVPage({
                     )}
                     <IconAction
                       icon={<PeopleIcon />}
-                      label="Watch Together"
+                      label={t("common.watchTogether", "Watch Together")}
                       onClick={openWatchTogether}
                     />
                     <MoreMenu
@@ -2050,22 +2165,10 @@ export default function TVPage({
                 <span style={{ fontSize: 14, fontWeight: 500 }}>
                   {selectedEp.name}
                 </span>
-                {currentEpWatched ? (
-                  <button
-                    className="btn btn-ghost watched-btn"
-                    style={{ marginLeft: "auto" }}
-                    onClick={() => onMarkUnwatched?.(currentProgressKey)}
-                  >
+                {currentEpWatched && (
+                  <span className="watched-btn" style={{ marginLeft: "auto", fontSize: 13 }}>
                     <WatchedIcon size={14} /> {t("tv.player.watched")}
-                  </button>
-                ) : (
-                  <button
-                    className="btn btn-ghost"
-                    style={{ marginLeft: "auto" }}
-                    onClick={() => onMarkWatched?.(currentProgressKey)}
-                  >
-                    ✓ {t("tv.player.markWatched")}
-                  </button>
+                  </span>
                 )}
               </div>
               <div
@@ -2305,7 +2408,7 @@ export default function TVPage({
                         }}
                       >
                         {t("tv.autoplay.seasonEpisode", {
-                          season: selectedSeason,
+                          season: nextEp?.__season ?? selectedSeason,
                           episode: nextEp?.episode_number,
                         })}
                       </div>
@@ -2440,23 +2543,51 @@ export default function TVPage({
                   }}
                   tabIndex={-1}
                 />
-                {/* Left-side overlay button group, flex row, no fixed px offsets */}
-                <div className="player-overlay-group">
-                  <button
-                    ref={sourceRef}
-                    className="player-overlay-btn"
-                    onClick={() => {
-                      const rect = sourceRef.current?.getBoundingClientRect();
-                      if (rect)
-                        setMenuPos({ top: rect.bottom + 6, left: rect.left });
-                      setShowSourceMenu((v) => !v);
-                    }}
-                    title={t("tv.player.changeSource")}
-                  >
-                    <SourceIcon />
-                    {PLAYER_SOURCES.find((s) => s.id === playerSource)?.label ??
-                      t("tv.player.source")}
-                  </button>
+                {/* Superstream controls + loading cover (Windows). The embed
+                    page is reduced to its bare video (embed takeover). */}
+                {!isAndroid && (
+                  <DesktopPlayerControls
+                    webviewRef={webviewRef}
+                    active={playing && !pipOpen}
+                    loading={webviewLoading || (isAsync && (resolvingUrl || !resolvedPlayerUrl))}
+                    loadKey={`${playerSource}|${dubMode}|${srcId.id || ""}|${resolvedPlayerUrl || ""}|${currentProgressKey}`}
+                    contentKey={currentProgressKey}
+                    title={title}
+                    subtitle={
+                      selectedEp
+                        ? `S${selectedSeason}:E${selectedEp.episode_number}${selectedEp.name ? " · " + selectedEp.name : ""}`
+                        : ""
+                    }
+                    backdrop={
+                      selectedEp?.still_path
+                        ? imgUrl(selectedEp.still_path, "original")
+                        : d.backdrop_path
+                          ? imgUrl(d.backdrop_path, "w1280")
+                          : null
+                    }
+                    sources={PLAYER_SOURCES.filter((src) => !src.movieOnly)}
+                    currentSource={playerSource}
+                    onPickSource={pickSource}
+                    onNext={nextEp && !restricted ? () => playNextOrSeason(nextEp) : undefined}
+                    nextLabel={
+                      nextEp
+                        ? nextEp.__season != null
+                          ? `S${nextEp.__season}:E1`
+                          : `E${nextEp.episode_number}${nextEp.name ? " · " + nextEp.name : ""}`
+                        : undefined
+                    }
+                    onBack={() => setPlaying(false)}
+                    fullscreen={playerFullscreen}
+                    onToggleFullscreen={toggleFullscreen}
+                    error={
+                      srcId.error
+                        ? t("movie.couldNotResolveId", { idLabel: srcId.idLabel })
+                        : isAsync && resolveError && !resolvingUrl
+                          ? t("movie.notFoundOnHiAnime")
+                          : null
+                    }
+                    extras={
+                      <>
                   {/* Sub/Dub toggle: HiAnime, and anime-capable sources (Vidnest) on anime titles */}
                   {(isAsync ||
                     (isAnime && sourceSupportsAnime(playerSource))) && (
@@ -2533,44 +2664,6 @@ export default function TVPage({
                       <PopOutIcon />
                     </button>
                   )}
-                </div>
-                {showSourceMenu && menuPos && (
-                  <div
-                    className="source-dropdown source-dropdown--fixed"
-                    style={{ top: menuPos.top, left: menuPos.left }}
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    {PLAYER_SOURCES.filter((src) => !src.movieOnly).map(
-                      (src) => (
-                        <button
-                          key={src.id}
-                          className={
-                            "source-dropdown__item" +
-                            (playerSource === src.id
-                              ? " source-dropdown__item--active"
-                              : "")
-                          }
-                          onClick={() => {
-                            setShowSourceMenu(false);
-                            pickSource(src.id);
-                          }}
-                        >
-                          <span>{src.label}</span>
-                          {src.tag && (
-                            <span className="source-dropdown__tag">
-                              {src.tag}
-                            </span>
-                          )}
-                          {src.note && (
-                            <span className="source-dropdown__note">
-                              {src.note}
-                            </span>
-                          )}
-                        </button>
-                      ),
-                    )}
-                  </div>
-                )}
                 {capabilities.downloads && (
                   <button
                     className="player-overlay-btn"
@@ -2614,6 +2707,10 @@ export default function TVPage({
                       </span>
                     )}
                   </button>
+                )}
+                      </>
+                    }
+                  />
                 )}
 
                 {/* Skip controls are injected directly into the webview DOM*/}
@@ -2735,29 +2832,6 @@ export default function TVPage({
                     </div>
                   ) : null;
                 })()}
-              {currentProgressKey && (
-                <div className="progress-mark-row">
-                  <span
-                    style={{
-                      fontSize: 12,
-                      color: "var(--text3)",
-                      marginRight: 4,
-                    }}
-                  >
-                    {t("tv.player.markProgress")}
-                  </span>
-                  {[25, 50, 75, 100].map((p) => (
-                    <button
-                      key={p}
-                      className="btn btn-ghost"
-                      style={{ padding: "5px 14px", fontSize: 12 }}
-                      onClick={() => saveProgress(currentProgressKey, p)}
-                    >
-                      {p}%
-                    </button>
-                  ))}
-                </div>
-              )}
             </div>
           )}
 
@@ -2788,16 +2862,6 @@ export default function TVPage({
                       key={s.season_number}
                       className={`season-btn ${selectedSeason === s.season_number ? "active" : ""} ${sw === "all" ? "season-watched" : sw.startsWith("some") ? "season-partial" : ""}`}
                       onClick={() => setSelectedSeason(s.season_number)}
-                      onContextMenu={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        setSeasonMenu({
-                          x: e.clientX,
-                          y: e.clientY,
-                          seasonNum: s.season_number,
-                        });
-                      }}
-                      title={t("tv.episodes.seasonRightClick")}
                     >
                       {sw === "all" && (
                         <span className="season-watched-icon">✓</span>
@@ -2855,7 +2919,7 @@ export default function TVPage({
                         downloadsByEpisodeKey={downloadsByEpisodeKey}
                         restricted={restricted}
                         onPlay={playEpisode}
-                        onContextMenu={setEpMenu}
+                        onContextMenu={() => {}}
                         onGoToDownloads={onGoToDownloads}
                       />
                     );
@@ -3070,19 +3134,6 @@ const EpisodeCard = memo(function EpisodeCard({
           {ep.name}
           {ep.runtime > 0 && <span className="episode-runtime">{ep.runtime}m</span>}
         </div>
-        {!restricted && !epUnreleased && (
-          <button
-            className="episode-more-btn"
-            aria-label={`Options for episode ${ep.episode_number}`}
-            onClick={(e) => {
-              e.stopPropagation();
-              const r = e.currentTarget.getBoundingClientRect();
-              onContextMenu({ x: Math.max(8, r.right - 200), y: r.bottom + 4, pk });
-            }}
-          >
-            ⋮
-          </button>
-        )}
         <EpisodeDesc overview={ep.overview} episodeName={ep.name} />
         {!epWatched && epPct > 0 && (
           <div className="episode-progress-bar">

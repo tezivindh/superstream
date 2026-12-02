@@ -75,6 +75,16 @@ const SITE_RULES = [
   },
 ];
 
+// Hosts where the embed takeover (src/shared/embed/embed-takeover.js: hide
+// the site's UI, keep only the bare video) breaks playback. Those sites keep
+// their own player UI. Matches the host and its subdomains.
+const TAKEOVER_EXCLUDE = [];
+
+function isTakeoverExcluded(host) {
+  if (!host) return false;
+  return TAKEOVER_EXCLUDE.some((h) => host === h || host.endsWith("." + h));
+}
+
 function findRule(url) {
   let host;
   try {
@@ -115,4 +125,4 @@ function attach(wc) {
   wc.on("did-navigate-in-page", apply);
 }
 
-module.exports = { attach, findRule, SITE_RULES };
+module.exports = { attach, findRule, SITE_RULES, TAKEOVER_EXCLUDE, isTakeoverExcluded };

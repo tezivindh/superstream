@@ -1,0 +1,365 @@
+// Embed takeover: runs in EVERY frame of a server's embed page (Android
+// player WebView and the Windows <webview>). Once the main video is playing,
+// everything the site draws (its controls, server lists, logos, ads, click
+// traps) is hidden and the bare <video> fills the screen, so only
+// Superstream's own controls are visible.
+//
+//  - nothing is hidden before the main video plays (the site's play button
+//    must stay clickable for auto-start); the app shows a loading cover then
+//  - the frame holding the video tells its parent which <iframe> it is, so
+//    every level up to the top page keeps only that iframe
+//  - window.__sbTakeoverOff = true (before load), or a {__sbTk:"off"}
+//    message (any time, relayed to child frames) turns it off: "Use the
+//    site's player"
+//  - site subtitles drawn as HTML (JW, Plyr, video.js, Artplayer…) stay
+//    visible above the video
+//  - window.__sbTrackInfo(video) / __sbSelectTrack(video, kind, id): the
+//    site player's audio + subtitle tracks for the Audio & Subtitles panel
+// Plain ES5, no dependencies: it is injected as a string.
+(function () {
+  if (window.__sbTakeover) return;
+  window.__sbTakeover = true;
+
+  var STYLE_ID = "__sb_takeover";
+  var off = !!window.__sbTakeoverOff;
+  var active = false;
+  var keptFrame = null; // <iframe> in this document that holds the video
+  var keptVideo = null;
+
+  var SUBS =
+    ".jw-captions,.jw-text-track-container,.plyr__captions,.vjs-text-track-display," +
+    ".art-subtitle,.dplayer-subtitle,.shaka-text-container,.vds-captions," +
+    "media-captions,[class*='subtitle-text'],[class*='captions-window'],[class*='caption-window']";
+
+  var CSS =
+    "html,body{background:#000!important;overflow:hidden!important}" +
+    // hide every element the site draws (visibility, so the video can opt back in)
+    "body *{visibility:hidden!important;pointer-events:none!important;animation:none!important}" +
+    // ancestors of the kept element must not clip / transform the fixed child
+    "[data-sb-anc]{transform:none!important;filter:none!important;contain:none!important;" +
+    "clip-path:none!important;perspective:none!important;opacity:1!important;" +
+    "will-change:auto!important;mask:none!important;-webkit-mask:none!important}" +
+    "[data-sb-keep]{visibility:visible!important;position:fixed!important;inset:0!important;" +
+    "left:0!important;top:0!important;width:100vw!important;height:100vh!important;" +
+    "max-width:none!important;max-height:none!important;min-width:0!important;min-height:0!important;" +
+    "margin:0!important;padding:0!important;border:0!important;transform:none!important;" +
+    "z-index:2147483646!important;background:#000!important;opacity:1!important;display:block!important}" +
+    "video[data-sb-keep]{object-fit:contain!important}" +
+    "iframe[data-sb-keep]{pointer-events:auto!important}" +
+    "video::-webkit-media-controls,video::-webkit-media-controls-enclosure," +
+    "video::-webkit-media-controls-panel,video::-webkit-media-controls-overlay-play-button," +
+    "video::-webkit-media-controls-start-playback-button{display:none!important;-webkit-appearance:none!important}" +
+    SUBS.split(",").map(function (s) { return s + "," + s + " *"; }).join(",") +
+    "{visibility:visible!important}" +
+    SUBS + "{position:fixed!important;left:0!important;right:0!important;bottom:6vh!important;" +
+    "top:auto!important;width:100%!important;z-index:2147483647!important;transform:none!important}";
+
+  function mainVideo() {
+    var vids = document.getElementsByTagName("video");
+    var best = null;
+    for (var i = 0; i < vids.length; i++) {
+      var v = vids[i];
+      var d = v.duration;
+      // the feature, not a pre-roll ad / preview (live streams: Infinity)
+      if (!(d >= 90)) continue;
+      if (!(v.currentTime > 0.2 || !v.paused)) continue;
+      if (!best || d > best.duration) best = v;
+    }
+    return best;
+  }
+
+  function style(on) {
+    var el = document.getElementById(STYLE_ID);
+    if (on && !el) {
+      el = document.createElement("style");
+      el.id = STYLE_ID;
+      el.textContent = CSS;
+      (document.head || document.documentElement).appendChild(el);
+    } else if (!on && el) {
+      el.parentNode.removeChild(el);
+    }
+  }
+
+  function clearMarks() {
+    var els = document.querySelectorAll("[data-sb-keep],[data-sb-anc]");
+    for (var i = 0; i < els.length; i++) {
+      els[i].removeAttribute("data-sb-keep");
+      els[i].removeAttribute("data-sb-anc");
+    }
+  }
+
+  function keep(el) {
+    if (!el || el.getAttribute("data-sb-keep") != null) return;
+    clearMarks();
+    el.setAttribute("data-sb-keep", "");
+    for (var p = el.parentElement; p && p !== document.documentElement; p = p.parentElement) {
+      p.setAttribute("data-sb-anc", "");
+    }
+  }
+
+  function tellParent() {
+    if (window.parent === window) return;
+    try {
+      window.parent.postMessage({ __sbTk: "video" }, "*");
+    } catch (e) {}
+  }
+
+  function activate(el) {
+    if (off) return;
+    keep(el);
+    style(true);
+    if (el.tagName === "VIDEO") {
+      el.controls = false;
+      el.removeAttribute("controls");
+    }
+    if (!active) {
+      active = true;
+      window.__sbTakeoverActive = true;
+    }
+    tellParent();
+  }
+
+  function deactivate() {
+    active = false;
+    window.__sbTakeoverActive = false;
+    style(false);
+    clearMarks();
+  }
+
+  function tick() {
+    if (off) return;
+    var v = mainVideo();
+    if (v) {
+      keptVideo = v;
+      keptFrame = null;
+      activate(v);
+      return;
+    }
+    // kept video was removed (site switched source): wait for the new one
+    if (keptVideo && !document.contains(keptVideo)) {
+      keptVideo = null;
+      if (!keptFrame) deactivate();
+    }
+    if (keptFrame) {
+      if (!document.contains(keptFrame)) {
+        keptFrame = null;
+        deactivate();
+      } else activate(keptFrame);
+    }
+  }
+
+  window.addEventListener("message", function (e) {
+    var d = e.data;
+    if (!d || !d.__sbTk) return;
+    if (d.__sbTk === "video") {
+      if (off || keptVideo) return;
+      var frames = document.getElementsByTagName("iframe");
+      for (var i = 0; i < frames.length; i++) {
+        if (frames[i].contentWindow === e.source) {
+          keptFrame = frames[i];
+          activate(frames[i]);
+          return;
+        }
+      }
+    } else if (d.__sbTk === "off" || d.__sbTk === "on") {
+      off = d.__sbTk === "off";
+      window.__sbTakeoverOff = off;
+      if (off) deactivate();
+      else tick();
+      for (var j = 0; j < window.frames.length; j++) {
+        try {
+          window.frames[j].postMessage({ __sbTk: d.__sbTk }, "*");
+        } catch (err) {}
+      }
+    }
+  });
+
+  /** Called by the app (top frame): turn takeover off/on everywhere. */
+  window.__sbSetTakeover = function (on) {
+    window.postMessage({ __sbTk: on ? "on" : "off" }, "*");
+  };
+
+  // ── Audio / subtitle tracks of the embed's own player ───────────────────
+  // JW Player, hls.js (audio renditions), HTMLMediaElement audio/text tracks.
+  var hlsObj = null;
+  var hlsScanAt = 0;
+  function findHls(v) {
+    if (hlsObj && hlsObj.media === v) return hlsObj;
+    // scanning window is not free: at most every 5 s while nothing is found
+    if (Date.now() - hlsScanAt < 5000) return null;
+    hlsScanAt = Date.now();
+    try {
+      for (var k in window) {
+        var o;
+        try { o = window[k]; } catch (e) { continue; }
+        if (o && typeof o === "object" && o.media === v && o.audioTracks && typeof o.recoverMediaError === "function")
+          return (hlsObj = o);
+      }
+    } catch (e) {}
+    return null;
+  }
+  function jw() {
+    try {
+      var j = window.jwplayer && window.jwplayer();
+      return j && j.getAudioTracks ? j : null;
+    } catch (e) {
+      return null;
+    }
+  }
+  function langName(code) {
+    if (!code) return "";
+    try {
+      return new Intl.DisplayNames(["en"], { type: "language" }).of(code);
+    } catch (e) {
+      return code;
+    }
+  }
+  // Many embeds list their subtitle files in a JSON (…/subtitles.json →
+  // {tracks:[{label, lang, url}]}) and draw captions themselves, so their
+  // <track>s never get cues. Read that list and load files ourselves.
+  var subList = null, subListUrl = null;
+  function siteSubs() {
+    if (subList || subListUrl) return subList;
+    try {
+      var es = performance.getEntriesByType("resource");
+      for (var i = es.length - 1; i >= 0; i--) {
+        if (/subtitles?(\.json|\?|$)|\/subs?\.json|captions?\.json/i.test(es[i].name) && !/\.(vtt|srt)(\?|$)/i.test(es[i].name)) {
+          subListUrl = es[i].name;
+          break;
+        }
+      }
+    } catch (e) {}
+    if (!subListUrl) return null;
+    fetch(subListUrl, { credentials: "include" })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        var arr = Array.isArray(j) ? j : j.tracks || j.subtitles || j.captions || j.data || [];
+        var out = [];
+        for (var k = 0; k < arr.length; k++) {
+          var x = arr[k], u = x && (x.url || x.file || x.src);
+          if (!u) continue;
+          out.push({
+            url: new URL(u, subListUrl).href,
+            label: x.label || x.name || langName(x.lang || x.language) || "Subtitles " + (out.length + 1),
+            lang: x.lang || x.language || x.srclang || "",
+          });
+        }
+        subList = out;
+      })
+      .catch(function () {});
+    return null;
+  }
+  function toVtt(text) {
+    text = String(text || "").replace(/\r/g, "");
+    if (/^WEBVTT/.test(text)) return text;
+    // SRT → WebVTT: comma decimal separators, drop cue numbers
+    return "WEBVTT\n\n" + text.replace(/(\d\d:\d\d:\d\d),(\d\d\d)/g, "$1.$2").replace(/^\d+\n(?=\d\d:)/gm, "");
+  }
+  function vttTime(s) {
+    var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = (s % 60).toFixed(3);
+    return (h < 10 ? "0" : "") + h + ":" + (m < 10 ? "0" : "") + m + ":" + (x < 10 ? "0" : "") + x;
+  }
+  /** WebVTT text of a subtitle id from __sbTrackInfo ("sj:n" file, "tt:n" cues). cb(text|null, label, lang) */
+  window.__sbFetchSubText = function (v, id, cb) {
+    var p = String(id).split(":"), n = +p[1];
+    if (p[0] === "sj" && subList && subList[n]) {
+      var s = subList[n];
+      fetch(s.url, { credentials: "include" })
+        .then(function (r) { return r.text(); })
+        .then(function (t) { cb(toVtt(t), s.label, s.lang); })
+        .catch(function () { cb(null, s.label, s.lang); });
+      return;
+    }
+    var tt = p[0] === "tt" && v.textTracks && v.textTracks[n];
+    if (!tt) return cb(null, "Subtitles", "");
+    var before = tt.mode, tries = 0;
+    if (tt.mode === "disabled") tt.mode = "hidden";
+    (function wait() {
+      var cues = tt.cues;
+      if (cues && cues.length > 3) {
+        var out = "WEBVTT\n\n";
+        for (var i = 0; i < cues.length; i++)
+          out += vttTime(cues[i].startTime) + " --> " + vttTime(cues[i].endTime) + "\n" + (cues[i].text || "") + "\n\n";
+        if (before === "disabled") tt.mode = "disabled";
+        return cb(out, tt.label || "Subtitles", tt.language || "");
+      }
+      if (++tries > 32) return cb(null, tt.label || "Subtitles", tt.language || "");
+      setTimeout(wait, 250);
+    })();
+  };
+  // Show a subtitle file on the site's own <video> (native cue rendering).
+  function showSubOnVideo(v, vtt, label, lang) {
+    var old = v.querySelector("track[data-sb-sub]");
+    if (old) old.parentNode.removeChild(old);
+    for (var i = 0; i < v.textTracks.length; i++) v.textTracks[i].mode = "disabled";
+    if (!vtt) return;
+    var tr = document.createElement("track");
+    tr.setAttribute("data-sb-sub", "");
+    tr.kind = "subtitles";
+    tr.label = label || "Subtitles";
+    tr.srclang = lang || "";
+    tr.src = URL.createObjectURL(new Blob([vtt], { type: "text/vtt" }));
+    v.appendChild(tr);
+    tr.track.mode = "showing";
+    v.__sbSubId = label;
+  }
+
+  window.__sbTrackInfo = function (v) {
+    var a = [], t = [], j = jw(), h, i;
+    if (j) {
+      var at = j.getAudioTracks() || [], ca = j.getCurrentAudioTrack();
+      for (i = 0; i < at.length; i++)
+        a.push({ id: "jw:" + i, label: at[i].name || at[i].label || langName(at[i].language) || "Audio " + (i + 1), selected: i === ca });
+      var cl = (j.getCaptionsList && j.getCaptionsList()) || [], cc = j.getCurrentCaptions ? j.getCurrentCaptions() : 0;
+      for (i = 0; i < cl.length; i++)
+        t.push({ id: "jwc:" + i, label: i === 0 ? "Off" : cl[i].label || "Subtitles " + i, selected: i === cc });
+    }
+    if (!a.length && (h = findHls(v)) && h.audioTracks.length) {
+      for (i = 0; i < h.audioTracks.length; i++) {
+        var x = h.audioTracks[i];
+        a.push({ id: "hls:" + i, label: x.name || langName(x.lang) || "Audio " + (i + 1), selected: i === h.audioTrack });
+      }
+    }
+    if (!a.length && v.audioTracks && v.audioTracks.length) {
+      for (i = 0; i < v.audioTracks.length; i++) {
+        var y = v.audioTracks[i];
+        a.push({ id: "va:" + i, label: y.label || langName(y.language) || "Audio " + (i + 1), selected: !!y.enabled });
+      }
+    }
+    var sj = siteSubs();
+    if (!t.length && sj && sj.length) {
+      t.push({ id: "off", label: "Off", selected: !v.__sbSubId });
+      for (i = 0; i < sj.length; i++) t.push({ id: "sj:" + i, label: sj[i].label, selected: v.__sbSubId === sj[i].label });
+    }
+    if (!t.length && v.textTracks) {
+      var any = false, list = [];
+      for (i = 0; i < v.textTracks.length; i++) {
+        var tt = v.textTracks[i];
+        if (tt.kind !== "subtitles" && tt.kind !== "captions") continue;
+        if (tt.label && v.querySelector("track[data-sb-sub]") && v.querySelector("track[data-sb-sub]").track === tt) continue;
+        // our own copy of this track (see showSubOnVideo) counts as this one
+        var on = tt.mode === "showing" || (!!v.__sbSubId && v.__sbSubId === tt.label);
+        any = any || on;
+        list.push({ id: "tt:" + i, label: tt.label || langName(tt.language) || "Subtitles " + (list.length + 1), selected: on });
+      }
+      if (list.length) t = [{ id: "off", label: "Off", selected: !any }].concat(list);
+    }
+    return { audio: a, text: t };
+  };
+  window.__sbSelectTrack = function (v, kind, id) {
+    var p = String(id).split(":"), n = +p[1], j = jw(), h, i;
+    if (p[0] === "jw" && j) j.setCurrentAudioTrack(n);
+    else if (p[0] === "jwc" && j) j.setCurrentCaptions(n);
+    else if (p[0] === "hls" && (h = findHls(v))) h.audioTrack = n;
+    else if (p[0] === "va") for (i = 0; i < v.audioTracks.length; i++) v.audioTracks[i].enabled = i === n;
+    else if (kind === "text" && (p[0] === "sj" || p[0] === "tt")) {
+      // load the lines ourselves and show them on the video
+      window.__sbFetchSubText(v, id, function (vtt, label, lang) { showSubOnVideo(v, vtt, label, lang); });
+    } else if (kind === "text") {
+      showSubOnVideo(v, null);
+      v.__sbSubId = null;
+    }
+  };
+
+  setInterval(tick, 400);
+})();

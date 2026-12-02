@@ -1,5 +1,6 @@
 // Browse by genre (TMDB /discover): Movies | TV, sort, infinite grid.
 import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { imgUrl, tmdbFetch } from "../utils/api";
 import { DetailTabs } from "../components/nf/DetailBits";
 import { BROWSE_GENRES } from "../components/nf/genres";
@@ -18,6 +19,9 @@ export default function GenrePage({ genre, apiKey, onSelect, onPickGenre }) {
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(false);
   const [done, setDone] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [retryTick, setRetryTick] = useState(0);
+  const { t } = useTranslation();
   const sentinel = useRef(null);
 
   // some genres exist only for movies or only for TV
@@ -31,12 +35,14 @@ export default function GenrePage({ genre, apiKey, onSelect, onPickGenre }) {
     setItems([]);
     setPage(1);
     setDone(false);
+    setFailed(false);
   }, [g.id, kind, sort]);
 
   useEffect(() => {
     if (!apiKey || !genreIds || done) return;
     let alive = true;
     setLoading(true);
+    setFailed(false);
     const today = new Date().toISOString().slice(0, 10);
     const params = new URLSearchParams({
       with_genres: genreIds,
@@ -58,12 +64,16 @@ export default function GenrePage({ genre, apiKey, onSelect, onPickGenre }) {
         });
         if (!d?.results?.length || page >= (d.total_pages || 1) || page >= 25) setDone(true);
       })
-      .catch(() => alive && setDone(true))
+      .catch(() => {
+        if (!alive) return;
+        setFailed(true);
+        setDone(true);
+      })
       .finally(() => alive && setLoading(false));
     return () => {
       alive = false;
     };
-  }, [apiKey, genreIds, kind, sort, page, done, g.lang]);
+  }, [apiKey, genreIds, kind, sort, page, done, g.lang, retryTick]);
 
   // load more when the end of the grid comes into view
   useEffect(() => {
@@ -118,7 +128,21 @@ export default function GenrePage({ genre, apiKey, onSelect, onPickGenre }) {
         {loading &&
           Array.from({ length: 12 }, (_, i) => <div key={"s" + i} className="nf-skeleton-card nf-grid-skel" />)}
       </div>
-      {!loading && items.length === 0 && <p className="nf-empty">Nothing found here.</p>}
+      {!loading && failed && (
+        <p className="nf-empty">
+          {t("nf.loadFailed", "Couldn't load this. Check your connection.")}{" "}
+          <button
+            className="nf-btn nf-btn-info"
+            onClick={() => {
+              setDone(false);
+              setRetryTick((n) => n + 1);
+            }}
+          >
+            {t("nf.retry", "Try again")}
+          </button>
+        </p>
+      )}
+      {!loading && !failed && items.length === 0 && <p className="nf-empty">Nothing found here.</p>}
       <div ref={sentinel} style={{ height: 1 }} />
     </div>
   );

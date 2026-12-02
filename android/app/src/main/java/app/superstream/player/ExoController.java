@@ -21,7 +21,12 @@ import androidx.media3.common.VideoSize;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.datasource.okhttp.OkHttpDataSource;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.dash.DashMediaSource;
 import androidx.media3.exoplayer.hls.HlsMediaSource;
+import androidx.media3.exoplayer.source.MediaSource;
+import androidx.media3.exoplayer.source.MergingMediaSource;
+import androidx.media3.exoplayer.source.SingleSampleMediaSource;
+import androidx.media3.exoplayer.source.ProgressiveMediaSource;
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector;
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter;
 import androidx.media3.ui.AspectRatioFrameLayout;
@@ -51,6 +56,8 @@ final class ExoController {
         void onEnded();
         void onFailed(String reason, double position);
         void onTracks(JSONObject info);
+        /** Rebuffering (or the first load) started / finished. */
+        void onBuffering(boolean buffering);
     }
 
     private static final String TAG = "ExoController";
@@ -63,10 +70,20 @@ final class ExoController {
     private boolean released;
     private boolean everReady;
     private boolean autoSubsTried;
+    private String mainUrl, mainMime;            // the stream (subtitles are added to its MediaItem)
+    private OkHttpDataSource.Factory httpFactory;
+    private int subCount;
+    private Context ctx;
+    // subtitles copied out of the site's player: [uri, label, lang]
+    private final List<String[]> extraSubs = new ArrayList<>();
+    private String pendingTextLabel;            // select this text track once it appears
     private String autoSubLang;   // e.g. "en"; null = don't auto-enable
 
-    ExoController(Context ctx, String url, Map<String, String> headers, double startAt, Listener l) {
+    /** kind: "hls" | "dash" | "file" (progressive mp4/webm). */
+    ExoController(Context ctx, String url, String kind, Map<String, String> headers, List<String> subs,
+                  double startAt, Listener l) {
         this.listener = l;
+        this.ctx = ctx.getApplicationContext();
 
         OkHttpDataSource.Factory http = new OkHttpDataSource.Factory(NetBypass.httpClient());
         String ua = headers.remove("User-Agent");
@@ -84,13 +101,11 @@ final class ExoController {
                 .setTrackSelector(selector)
                 .setBandwidthMeter(meter)
                 .build();
-        HlsMediaSource src = new HlsMediaSource.Factory(http)
-                .setAllowChunklessPreparation(true)
-                .createMediaSource(new MediaItem.Builder()
-                        .setUri(Uri.parse(url))
-                        .setMimeType(MimeTypes.APPLICATION_M3U8)
-                        .build());
-        player.setMediaSource(src, (long) (Math.max(0, startAt) * 1000));
+        mainUrl = url;
+        mainMime = "dash".equals(kind) ? MimeTypes.APPLICATION_MPD
+                : "file".equals(kind) ? null : MimeTypes.APPLICATION_M3U8;
+        httpFactory = http;
+        player.setMediaSource(withSubs(subs), (long) (Math.max(0, startAt) * 1000));
         player.setPlayWhenReady(true);
 
         view = new PlayerView(ctx);
@@ -105,6 +120,7 @@ final class ExoController {
             @Override
             public void onPlaybackStateChanged(int state) {
                 if (state == Player.STATE_READY) everReady = true;
+                listener.onBuffering(state == Player.STATE_BUFFERING);
                 if (state == Player.STATE_ENDED) listener.onEnded();
             }
 
@@ -117,6 +133,7 @@ final class ExoController {
 
             @Override
             public void onTracksChanged(@NonNull Tracks tracks) {
+                selectPendingText(tracks);
                 maybeAutoSubtitles(tracks);
                 listener.onTracks(trackInfo());
             }
@@ -174,6 +191,92 @@ final class ExoController {
             }
         }
         if (anyText) autoSubsTried = true; // tracks known, none in that language
+    }
+
+    /** The stream plus the site's subtitle files as selectable text tracks. */
+    private List<String> lastSubs = new ArrayList<>();
+
+    /**
+     * The stream with its subtitle files on the MediaItem: the default factory
+     * parses them during extraction (raw text/vtt samples are not accepted by
+     * the text renderer in this media3 version). file:// (our own copies) and
+     * http(s) (through the bypass client) both work via DefaultDataSource.
+     */
+    private MediaSource withSubs(List<String> subs) {
+        subCount = subs == null ? 0 : subs.size();
+        lastSubs = subs == null ? new ArrayList<>() : new ArrayList<>(subs);
+        List<MediaItem.SubtitleConfiguration> cfg = new ArrayList<>();
+        for (String s : lastSubs) {
+            String lang = guessLang(s);
+            cfg.add(new MediaItem.SubtitleConfiguration.Builder(Uri.parse(s))
+                    .setMimeType(MimeTypes.TEXT_VTT)
+                    .setLanguage(lang)
+                    .setLabel(lang == null ? null : Locale.forLanguageTag(lang).getDisplayLanguage(Locale.ENGLISH))
+                    .build());
+        }
+        for (String[] x : extraSubs) {
+            cfg.add(new MediaItem.SubtitleConfiguration.Builder(Uri.parse(x[0]))
+                    .setMimeType(MimeTypes.TEXT_VTT).setLabel(x[1]).setLanguage(x[2]).build());
+        }
+        MediaItem.Builder item = new MediaItem.Builder().setUri(Uri.parse(mainUrl)).setSubtitleConfigurations(cfg);
+        if (mainMime != null) item.setMimeType(mainMime);
+        return new androidx.media3.exoplayer.source.DefaultMediaSourceFactory(
+                new androidx.media3.datasource.DefaultDataSource.Factory(ctx, httpFactory))
+                .createMediaSource(item.build());
+    }
+
+    /**
+     * Subtitle files the site loaded after playback started: re-prepare with
+     * them at the current position (a moment of buffering, early on).
+     */
+    /** A subtitle track copied from the site's player: add it and turn it on. */
+    void addSubtitleFile(String uri, String label, String lang) {
+        if (released) return;
+        for (String[] x : extraSubs) {
+            if (x[1].equals(label)) { pendingTextLabel = label; selectPendingText(player.getCurrentTracks()); return; }
+        }
+        extraSubs.add(new String[]{uri, label, lang});
+        pendingTextLabel = label;
+        long pos = player.getCurrentPosition();
+        player.setMediaSource(withSubs(lastSubs), pos);
+        player.prepare();
+    }
+
+    private void selectPendingText(Tracks tracks) {
+        if (pendingTextLabel == null) return;
+        List<Tracks.Group> groups = tracks.getGroups();
+        for (int g = 0; g < groups.size(); g++) {
+            Tracks.Group grp = groups.get(g);
+            if (grp.getType() != C.TRACK_TYPE_TEXT) continue;
+            for (int t = 0; t < grp.length; t++) {
+                if (pendingTextLabel.equals(grp.getTrackFormat(t).label)) {
+                    pendingTextLabel = null;
+                    autoSubsTried = true;
+                    selectTrack("text", g + ":" + t);
+                    return;
+                }
+            }
+        }
+    }
+
+    /** Labels of the text tracks we already have (to merge the site's list). */
+    java.util.Set<String> textLabels() {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        for (Tracks.Group grp : player.getCurrentTracks().getGroups()) {
+            if (grp.getType() != C.TRACK_TYPE_TEXT) continue;
+            for (int t = 0; t < grp.length; t++) {
+                String l = grp.getTrackFormat(t).label;
+                if (l != null) out.add(l);
+            }
+        }
+        return out;
+    }
+
+    void setSubtitles(List<String> subs) {
+        if (released || subs == null || subs.size() <= subCount) return;
+        long pos = player.getCurrentPosition();
+        player.setMediaSource(withSubs(subs), pos);
+        player.prepare();
     }
 
     PlayerView view() {
@@ -328,6 +431,40 @@ final class ExoController {
     }
 
     // ── helpers ──────────────────────────────────────────────────────────────
+
+    private static final java.util.regex.Pattern LANG = java.util.regex.Pattern.compile(
+            "(?:^|[/_.\\-=])(en|eng|english|es|spa|spanish|fr|fre|fra|french|de|ger|deu|german|it|ita|italian|"
+                    + "pt|por|portuguese|hi|hin|hindi|ar|ara|arabic|ja|jpn|japanese|ko|kor|korean|zh|chi|zho|chinese|"
+                    + "ru|rus|russian|tr|tur|turkish|nl|dut|nld|dutch|pl|pol|polish|ta|tam|tamil|te|tel|telugu|id|ind|indonesian)"
+                    + "(?:[/_.\\-&]|$)");
+
+    /** Language of a subtitle file from its URL (…/en.vtt, …_english.vtt, lang=fr …). */
+    static String guessLang(String url) {
+        java.util.regex.Matcher m = LANG.matcher(url.toLowerCase(Locale.ROOT));
+        if (!m.find()) return null;
+        String w = m.group(1);
+        switch (w) {
+            case "eng": case "english": return "en";
+            case "spa": case "spanish": return "es";
+            case "fre": case "fra": case "french": return "fr";
+            case "ger": case "deu": case "german": return "de";
+            case "ita": case "italian": return "it";
+            case "por": case "portuguese": return "pt";
+            case "hin": case "hindi": return "hi";
+            case "ara": case "arabic": return "ar";
+            case "jpn": case "japanese": return "ja";
+            case "kor": case "korean": return "ko";
+            case "chi": case "zho": case "chinese": return "zh";
+            case "rus": case "russian": return "ru";
+            case "tur": case "turkish": return "tr";
+            case "dut": case "nld": case "dutch": return "nl";
+            case "pol": case "polish": return "pl";
+            case "tam": case "tamil": return "ta";
+            case "tel": case "telugu": return "te";
+            case "ind": case "indonesian": return "id";
+            default: return w;
+        }
+    }
 
     static String heightLabel(int h) {
         if (h >= 2000) return "4K (" + h + "p)";

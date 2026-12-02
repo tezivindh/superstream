@@ -3,7 +3,10 @@
     "close": "",
     "save": "",
     "movie": "",
-    "series": ""
+    "series": "",
+    "inMyList": "已在片单",
+    "myList": "我的片单",
+    "watchTogether": "一起看"
   },
   "sidebar": {
     "search": "",
@@ -746,7 +749,8 @@
     "download": "",
     "noProgressTrackingTitle": "",
     "noTracking": "",
-    "markProgress": ""
+    "markProgress": "",
+    "resetProgress": "重置进度"
   },
   "home": {
     "rows": {
@@ -754,7 +758,8 @@
       "recommended": "",
       "trendingMovies": "",
       "trendingTV": "",
-      "topRated": ""
+      "topRated": "",
+      "newEpisodes": "新剧集"
     },
     "offline": {
       "title": "",
@@ -968,5 +973,62 @@
       "downloadingClickView": "",
       "downloadedClickView": ""
     }
+  },
+  "nf": {
+    "play": "播放",
+    "moreInfo": "更多信息",
+    "myList": "我的片单",
+    "inMyList": "已在片单",
+    "series": "剧集",
+    "film": "电影",
+    "trendingNow": "正在热播",
+    "muteTrailer": "预告片静音",
+    "unmuteTrailer": "打开预告片声音",
+    "server": "服务器",
+    "choose": "选择",
+    "close": "关闭",
+    "top10Movies": "本周电影 Top 10",
+    "top10Series": "本周剧集 Top 10",
+    "browseByGenre": "按类型浏览",
+    "newEpisodes": "新剧集",
+    "searchFailed": "搜索暂时无法使用，请检查网络连接。",
+    "loadFailed": "无法加载，请检查网络连接。",
+    "retry": "重试"
+  },
+  "player": {
+    "adsPossible": "可能有广告",
+    "audio": "音频",
+    "audioSubs": "音频和字幕",
+    "back": "返回",
+    "changeServer": "更换服务器",
+    "defaultAudio": "默认",
+    "didntPlay": "未能播放",
+    "fullscreen": "全屏",
+    "live": "直播",
+    "loadingFrom": "正在加载 · {{server}}",
+    "mute": "静音",
+    "nextEpisode": "下一集",
+    "noServerPlayed": "{{a}} 无法播放。请换个服务器或使用网站播放器。",
+    "normal": "正常",
+    "off": "关闭",
+    "pause": "暂停",
+    "play": "播放",
+    "seek": "进度",
+    "servers": "服务器",
+    "sitePlayerOn": "正在使用网站播放器（可能有广告）",
+    "slowHint": "太慢？使用网站播放器",
+    "speed": "速度",
+    "subtitles": "字幕",
+    "tryAnother": "换个服务器",
+    "tryingNext": "{{a}} 无法使用，正在尝试 {{b}}…",
+    "useSitePlayer": "使用网站播放器",
+    "useSuperstreamControls": "返回 Superstream 控制",
+    "volume": "音量"
+  },
+  "tabs": {
+    "home": "首页",
+    "search": "搜索",
+    "myList": "我的片单",
+    "settings": "设置"
   }
 }

@@ -619,11 +619,11 @@ function NetflixHome({
     if (!rowVisible[id]) continue;
     if (id === "continue")
       rows.push(
-        <NfRow key={id} variant="continue" title={t("home.rows.continue")} items={only(inProgress)} onSelect={onSelect} progressFor={progressFor} ratingFor={ratingFor} />,
+        <NfRow key={id} variant="continue" title={t("home.rows.continue")} items={only(inProgress)} onSelect={(it) => onSelect({ ...it, __autoplay: true })} progressFor={progressFor} ratingFor={ratingFor} />,
       );
     else if (id === "newEpisodes")
       rows.push(
-        <NfRow key={id} title="New Episodes" items={only(newEpisodes || [])} onSelect={onSelect} ratingFor={ratingFor} />,
+        <NfRow key={id} title={t("home.rows.newEpisodes", "New Episodes")} items={only(newEpisodes || [])} onSelect={onSelect} ratingFor={ratingFor} />,
       );
     else if (id === "recommended")
       rows.push(
@@ -631,11 +631,11 @@ function NetflixHome({
       );
     else if (id === "trendingMovies" && kind !== "tv")
       rows.push(
-        <NfRow key={id} variant="top10" title="Top 10 Movies This Week" items={trendingMovieItems} onSelect={onSelect} ratingFor={ratingFor} />,
+        <NfRow key={id} variant="top10" title={t("nf.top10Movies", "Top 10 Movies This Week")} items={trendingMovieItems} onSelect={onSelect} ratingFor={ratingFor} />,
       );
     else if (id === "trendingTV" && kind !== "movie")
       rows.push(
-        <NfRow key={id} variant="top10" title="Top 10 Series This Week" items={trendingTVItems} onSelect={onSelect} ratingFor={ratingFor} />,
+        <NfRow key={id} variant="top10" title={t("nf.top10Series", "Top 10 Series This Week")} items={trendingTVItems} onSelect={onSelect} ratingFor={ratingFor} />,
       );
     else if (id === "topRated")
       rows.push(
@@ -693,7 +693,7 @@ function NetflixHome({
           <Billboard
             item={billboard}
             inList={billboard ? isSaved?.(billboard) : false}
-            onPlay={onSelect}
+            onPlay={(it) => onSelect({ ...it, __autoplay: true })}
             onInfo={onSelect}
             onToggleList={onToggleSave}
             apiKey={apiKey}
@@ -701,7 +701,7 @@ function NetflixHome({
           <div className="nf-rows">
             {rows}
             <section className="nf-row nf-browse-row">
-              <h2 className="nf-row-title">Browse by genre</h2>
+              <h2 className="nf-row-title">{t("nf.browseByGenre", "Browse by genre")}</h2>
               <div className="nf-browse-chips">
                 {BROWSE_GENRES.map((g) => (
                   <button

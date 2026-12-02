@@ -3,7 +3,10 @@
     "close": "Close",
     "save": "Save",
     "movie": "Movie",
-    "series": "Series"
+    "series": "Series",
+    "inMyList": "In My List",
+    "myList": "My List",
+    "watchTogether": "Watch Together"
   },
   "sidebar": {
     "search": "Search",
@@ -749,7 +752,8 @@
     "download": "Download",
     "noProgressTrackingTitle": "No automatic progress tracking for this source",
     "noTracking": "⚠ no tracking",
-    "markProgress": "Mark progress:"
+    "markProgress": "Mark progress:",
+    "resetProgress": "Reset progress"
   },
   "home": {
     "rows": {
@@ -757,7 +761,8 @@
       "recommended": "Recommended for You",
       "trendingMovies": "Trending Movies",
       "trendingTV": "Trending Series",
-      "topRated": "Top Rated"
+      "topRated": "Top Rated",
+      "newEpisodes": "New Episodes"
     },
     "offline": {
       "title": "No internet connection",
@@ -971,5 +976,62 @@
       "downloadingClickView": "Downloading… - click to view in Downloads",
       "downloadedClickView": "Downloaded - click to view in Downloads"
     }
+  },
+  "nf": {
+    "play": "Play",
+    "moreInfo": "More Info",
+    "myList": "My List",
+    "inMyList": "In My List",
+    "series": "Series",
+    "film": "Film",
+    "trendingNow": "Trending now",
+    "muteTrailer": "Mute trailer",
+    "unmuteTrailer": "Unmute trailer",
+    "server": "Server",
+    "choose": "Choose",
+    "close": "Close",
+    "top10Movies": "Top 10 Movies This Week",
+    "top10Series": "Top 10 Series This Week",
+    "browseByGenre": "Browse by genre",
+    "newEpisodes": "New Episodes",
+    "searchFailed": "Search isn't working right now. Check your connection.",
+    "loadFailed": "Couldn't load this. Check your connection.",
+    "retry": "Try again"
+  },
+  "player": {
+    "adsPossible": "ads possible",
+    "audio": "Audio",
+    "audioSubs": "Audio & Subtitles",
+    "back": "Back",
+    "changeServer": "Change server",
+    "defaultAudio": "Default",
+    "didntPlay": "Didn't play",
+    "fullscreen": "Full screen",
+    "live": "Live",
+    "loadingFrom": "Loading · {{server}}",
+    "mute": "Mute",
+    "nextEpisode": "Next episode",
+    "noServerPlayed": "{{a}} couldn't play this. Try another server or the site's own player.",
+    "normal": "Normal",
+    "off": "Off",
+    "pause": "Pause",
+    "play": "Play",
+    "seek": "Seek",
+    "servers": "Servers",
+    "sitePlayerOn": "Using the site's player (ads possible)",
+    "slowHint": "Taking long? Use the site's player",
+    "speed": "Speed",
+    "subtitles": "Subtitles",
+    "tryAnother": "Try another server",
+    "tryingNext": "{{a}} isn't working. Trying {{b}}…",
+    "useSitePlayer": "Use the site's player",
+    "useSuperstreamControls": "Back to Superstream controls",
+    "volume": "Volume"
+  },
+  "tabs": {
+    "home": "Home",
+    "search": "Search",
+    "myList": "My List",
+    "settings": "Settings"
   }
 }

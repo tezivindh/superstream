@@ -3,7 +3,10 @@
     "close": "",
     "save": "",
     "movie": "",
-    "series": ""
+    "series": "",
+    "inMyList": "En mi lista",
+    "myList": "Mi lista",
+    "watchTogether": "Ver juntos"
   },
   "sidebar": {
     "search": "",
@@ -746,7 +749,8 @@
     "download": "",
     "noProgressTrackingTitle": "",
     "noTracking": "",
-    "markProgress": ""
+    "markProgress": "",
+    "resetProgress": "Restablecer progreso"
   },
   "home": {
     "rows": {
@@ -754,7 +758,8 @@
       "recommended": "",
       "trendingMovies": "",
       "trendingTV": "",
-      "topRated": ""
+      "topRated": "",
+      "newEpisodes": "Nuevos episodios"
     },
     "offline": {
       "title": "",
@@ -968,5 +973,62 @@
       "downloadingClickView": "",
       "downloadedClickView": ""
     }
+  },
+  "nf": {
+    "play": "Reproducir",
+    "moreInfo": "Más información",
+    "myList": "Mi lista",
+    "inMyList": "En mi lista",
+    "series": "Serie",
+    "film": "Película",
+    "trendingNow": "Tendencia ahora",
+    "muteTrailer": "Silenciar tráiler",
+    "unmuteTrailer": "Activar sonido del tráiler",
+    "server": "Servidor",
+    "choose": "Elegir",
+    "close": "Cerrar",
+    "top10Movies": "Top 10 películas de la semana",
+    "top10Series": "Top 10 series de la semana",
+    "browseByGenre": "Explorar por género",
+    "newEpisodes": "Nuevos episodios",
+    "searchFailed": "La búsqueda no funciona ahora. Revisa tu conexión.",
+    "loadFailed": "No se pudo cargar. Revisa tu conexión.",
+    "retry": "Reintentar"
+  },
+  "player": {
+    "adsPossible": "puede haber anuncios",
+    "audio": "Audio",
+    "audioSubs": "Audio y subtítulos",
+    "back": "Atrás",
+    "changeServer": "Cambiar servidor",
+    "defaultAudio": "Predeterminado",
+    "didntPlay": "No se reprodujo",
+    "fullscreen": "Pantalla completa",
+    "live": "En directo",
+    "loadingFrom": "Cargando · {{server}}",
+    "mute": "Silenciar",
+    "nextEpisode": "Siguiente episodio",
+    "noServerPlayed": "{{a}} no pudo reproducir esto. Prueba otro servidor o el reproductor del sitio.",
+    "normal": "Normal",
+    "off": "Desactivados",
+    "pause": "Pausa",
+    "play": "Reproducir",
+    "seek": "Buscar",
+    "servers": "Servidores",
+    "sitePlayerOn": "Usando el reproductor del sitio (puede haber anuncios)",
+    "slowHint": "¿Tarda? Usa el reproductor del sitio",
+    "speed": "Velocidad",
+    "subtitles": "Subtítulos",
+    "tryAnother": "Probar otro servidor",
+    "tryingNext": "{{a}} no funciona. Probando {{b}}…",
+    "useSitePlayer": "Usar el reproductor del sitio",
+    "useSuperstreamControls": "Volver a los controles de Superstream",
+    "volume": "Volumen"
+  },
+  "tabs": {
+    "home": "Inicio",
+    "search": "Buscar",
+    "myList": "Mi lista",
+    "settings": "Ajustes"
   }
 }

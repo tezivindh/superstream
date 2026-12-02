@@ -24,6 +24,10 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // Embed takeover script shared with the Windows app (src/shared/embed).
+    sourceSets {
+        main.assets.srcDirs += rootProject.file('../src/shared/embed')
+    }
     def keystorePropsFile = rootProject.file('keystore.properties')
     def keystoreProps = new Properties()
     if (keystorePropsFile.exists()) {
@@ -67,6 +71,7 @@ dependencies {
     // Native HLS player (stream captured from the embed; see player/ExoController)
     implementation "androidx.media3:media3-exoplayer:1.4.1"
     implementation "androidx.media3:media3-exoplayer-hls:1.4.1"
+    implementation "androidx.media3:media3-exoplayer-dash:1.4.1"
     implementation "androidx.media3:media3-ui:1.4.1"
     implementation "androidx.media3:media3-datasource-okhttp:1.4.1"
     testImplementation "junit:junit:$junitVersion"

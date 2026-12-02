@@ -1019,10 +1019,7 @@ body.no-anim *::after {
     border: none !important;
 }
 
-.player-wrap--fullscreen .player-overlay-group,
-.player-wrap--fullscreen .player-overlay-btn {
-    display: none !important;
-}
+/* Fullscreen keeps the Superstream controls (DesktopPlayerControls). */
 
 /* Fix window-dragging on MacOS */
 .window-titlebar {

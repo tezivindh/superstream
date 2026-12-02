@@ -85,7 +85,6 @@ const MediaCard = memo(function MediaCard({
       <div
         className={`card${isWatched ? " ep-watched" : ""}${isUnreleased ? " card--unreleased" : ""}`}
         onClick={onClick}
-        onContextMenu={isUnreleased ? undefined : openMenu}
       >
         <div className="card-poster">
           {item.poster_path ? (

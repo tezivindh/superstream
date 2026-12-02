@@ -3,7 +3,10 @@
     "close": "",
     "save": "",
     "movie": "",
-    "series": ""
+    "series": "",
+    "inMyList": "In meiner Liste",
+    "myList": "Meine Liste",
+    "watchTogether": "Gemeinsam schauen"
   },
   "sidebar": {
     "search": "",
@@ -746,7 +749,8 @@
     "download": "",
     "noProgressTrackingTitle": "",
     "noTracking": "",
-    "markProgress": ""
+    "markProgress": "",
+    "resetProgress": "Fortschritt zurücksetzen"
   },
   "home": {
     "rows": {
@@ -754,7 +758,8 @@
       "recommended": "",
       "trendingMovies": "",
       "trendingTV": "",
-      "topRated": ""
+      "topRated": "",
+      "newEpisodes": "Neue Folgen"
     },
     "offline": {
       "title": "",
@@ -968,5 +973,62 @@
       "downloadingClickView": "",
       "downloadedClickView": ""
     }
+  },
+  "nf": {
+    "play": "Abspielen",
+    "moreInfo": "Weitere Infos",
+    "myList": "Meine Liste",
+    "inMyList": "In meiner Liste",
+    "series": "Serie",
+    "film": "Film",
+    "trendingNow": "Gerade beliebt",
+    "muteTrailer": "Trailer stummschalten",
+    "unmuteTrailer": "Trailer-Ton an",
+    "server": "Server",
+    "choose": "Auswählen",
+    "close": "Schließen",
+    "top10Movies": "Top 10 Filme der Woche",
+    "top10Series": "Top 10 Serien der Woche",
+    "browseByGenre": "Nach Genre stöbern",
+    "newEpisodes": "Neue Folgen",
+    "searchFailed": "Die Suche funktioniert gerade nicht. Prüfe deine Verbindung.",
+    "loadFailed": "Konnte nicht geladen werden. Prüfe deine Verbindung.",
+    "retry": "Erneut versuchen"
+  },
+  "player": {
+    "adsPossible": "Werbung möglich",
+    "audio": "Audio",
+    "audioSubs": "Audio & Untertitel",
+    "back": "Zurück",
+    "changeServer": "Server wechseln",
+    "defaultAudio": "Standard",
+    "didntPlay": "Lief nicht",
+    "fullscreen": "Vollbild",
+    "live": "Live",
+    "loadingFrom": "Lädt · {{server}}",
+    "mute": "Stumm",
+    "nextEpisode": "Nächste Folge",
+    "noServerPlayed": "{{a}} konnte das nicht abspielen. Versuche einen anderen Server oder den Player der Seite.",
+    "normal": "Normal",
+    "off": "Aus",
+    "pause": "Pause",
+    "play": "Abspielen",
+    "seek": "Spulen",
+    "servers": "Server",
+    "sitePlayerOn": "Player der Seite (Werbung möglich)",
+    "slowHint": "Dauert es lange? Player der Seite nutzen",
+    "speed": "Tempo",
+    "subtitles": "Untertitel",
+    "tryAnother": "Anderen Server versuchen",
+    "tryingNext": "{{a}} funktioniert nicht. Versuche {{b}}…",
+    "useSitePlayer": "Player der Seite nutzen",
+    "useSuperstreamControls": "Zurück zu Superstream",
+    "volume": "Lautstärke"
+  },
+  "tabs": {
+    "home": "Start",
+    "search": "Suche",
+    "myList": "Meine Liste",
+    "settings": "Einstellungen"
   }
 }

@@ -104,7 +104,7 @@ export default function NfRow({
       <h2 className="nf-row-title">{title}</h2>
       <div className="nf-row-viewport">
         {!edges.start && (
-          <button className="nf-row-arrow left" onClick={() => page(-1)} aria-label="Scroll left" tabIndex={-1}>
+          <button className="nf-row-arrow left" onClick={() => page(-1)} aria-label="Scroll left" tabIndex={-1} data-gamepad-ignore="">
             <ChevronLeftIcon />
           </button>
         )}
@@ -126,7 +126,7 @@ export default function NfRow({
           })}
         </div>
         {!edges.end && (
-          <button className="nf-row-arrow right" onClick={() => page(1)} aria-label="Scroll right" tabIndex={-1}>
+          <button className="nf-row-arrow right" onClick={() => page(1)} aria-label="Scroll right" tabIndex={-1} data-gamepad-ignore="">
             <ChevronRightIcon />
           </button>
         )}

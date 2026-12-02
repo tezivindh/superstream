@@ -1,24 +1,28 @@
 // Phone navigation (Android, not TV): a fixed bottom tab bar with labels,
 // like Netflix. Desktop and Android TV keep the Sidebar.
+import { useTranslation } from "react-i18next";
 import { HomeIcon, SearchIcon, BookmarkIcon, SettingsIcon } from "./Icons";
 
 const TABS = [
-  { id: "home", label: "Home", icon: HomeIcon },
-  { id: "search", label: "Search", icon: SearchIcon },
-  { id: "history", label: "My List", icon: BookmarkIcon },
-  { id: "settings", label: "Settings", icon: SettingsIcon },
+  { id: "home", key: "tabs.home", label: "Home", icon: HomeIcon },
+  { id: "search", key: "tabs.search", label: "Search", icon: SearchIcon },
+  { id: "history", key: "tabs.myList", label: "My List", icon: BookmarkIcon },
+  { id: "settings", key: "tabs.settings", label: "Settings", icon: SettingsIcon },
 ];
 
-export default function MobileTabBar({ page, searchOpen, onNavigate, onSearch }) {
-  // Detail pages belong to whichever tab the user came from; show Home lit.
+export default function MobileTabBar({ page, rootTab, searchOpen, onNavigate, onSearch }) {
+  const { t } = useTranslation();
+  // Detail pages belong to the tab the user opened them from.
   const current = searchOpen
     ? "search"
-    : TABS.some((t) => t.id === page)
+    : TABS.some((x) => x.id === page)
       ? page
-      : "home";
+      : TABS.some((x) => x.id === rootTab)
+        ? rootTab
+        : "home";
   return (
     <nav className="tabbar" aria-label="Main">
-      {TABS.map(({ id, label, icon: Icon }) => (
+      {TABS.map(({ id, key, label, icon: Icon }) => (
         <button
           key={id}
           className={`tabbar-btn${current === id ? " active" : ""}`}
@@ -26,7 +30,7 @@ export default function MobileTabBar({ page, searchOpen, onNavigate, onSearch })
           onClick={() => (id === "search" ? onSearch() : onNavigate(id))}
         >
           <Icon />
-          <span>{label}</span>
+          <span>{t(key, label)}</span>
         </button>
       ))}
     </nav>

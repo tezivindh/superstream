@@ -4,6 +4,7 @@ import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.Context;
 import android.content.res.ColorStateList;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -20,8 +21,10 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
@@ -47,6 +50,8 @@ final class PlayerOverlay extends FrameLayout {
         /** Native-player tracks {quality, audio, text}, or null for embeds. */
         JSONObject tracks();
         void selectTrack(String kind, String id);
+        /** true = show the site's own player (embed takeover off). */
+        void sitePlayer(boolean on);
     }
 
     private static final int RED = 0xFFE50914;
@@ -93,6 +98,22 @@ final class PlayerOverlay extends FrameLayout {
     private final TextView nextBtn;
     private ImageView unlockBtn;
     private final TextView siteChip;
+    private final ImageView btnSite, btnLock;
+    private boolean nativeActive;
+    private boolean coverLoading;  // cover shows "Loading · <server>"
+    // TV (YouTube-style): title on top; seek bar, buttons and shelves at the bottom.
+    // Zones moved through with ▲▼: 0 seek bar, 1 buttons, 2 shelf (panel content).
+    private int tvZone;
+    private double tvScrub = -1;          // pending seek target while scrubbing
+    private LinearLayout tvShelf, tvPlayBtn, seekRowView;
+    private final java.util.List<LinearLayout> tvShelfRows = new java.util.ArrayList<>();
+    private View tvOpener;                // button that opened the shelf
+    // loading cover: hides the embed page until the video plays
+    private final FrameLayout cover;
+    private final ImageView coverBg;
+    private final TextView coverTitle, coverSub, coverStatus;
+    private final ProgressBar coverSpin, bufferSpin;
+    private final LinearLayout coverButtons;
     private FrameLayout panel;
 
     private final GestureDetector gestures;
@@ -111,7 +132,8 @@ final class PlayerOverlay extends FrameLayout {
         controls = new FrameLayout(a);
         addView(controls, match());
         View scrim = new View(a);
-        scrim.setBackgroundColor(tv ? 0xA6000000 : 0x66000000); // TV: hide the embed's own paused UI
+        // TV: no full-screen scrim, the picture stays clear (YouTube TV style)
+        scrim.setBackgroundColor(tv ? 0x00000000 : 0x66000000);
         controls.addView(scrim, match());
 
         View topShade = new View(a);
@@ -121,12 +143,14 @@ final class PlayerOverlay extends FrameLayout {
         View bottomShade = new View(a);
         bottomShade.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,
                 new int[]{0xE6000000, 0x00000000}));
-        controls.addView(bottomShade, new LayoutParams(-1, dp(170), Gravity.BOTTOM));
+        controls.addView(bottomShade, new LayoutParams(-1, dp(tv ? 300 : 170), Gravity.BOTTOM));
 
         // top bar: back · title/subtitle · (site controls) · (lock)
         LinearLayout top = row();
         top.setPadding(dp(8), dp(12), dp(12), 0);
-        top.addView(iconButton(R.drawable.ic_pl_back, "Back", v -> host.back()));
+        ImageView backBtn = iconButton(R.drawable.ic_pl_back, "Back", v -> host.back());
+        if (tv) backBtn.setVisibility(GONE); // the remote's Back does this
+        top.addView(backBtn);
         LinearLayout titles = new LinearLayout(a);
         titles.setOrientation(LinearLayout.VERTICAL);
         titles.setPadding(dp(8), 0, dp(8), 0);
@@ -135,8 +159,14 @@ final class PlayerOverlay extends FrameLayout {
         titles.addView(title);
         titles.addView(subtitle);
         top.addView(titles, new LinearLayout.LayoutParams(0, -2, 1));
-        top.addView(iconButton(R.drawable.ic_pl_touch, "Use site controls", v -> setSiteMode(true)));
-        top.addView(iconButton(R.drawable.ic_pl_lock, "Lock screen", v -> setLocked(true)));
+        // TV: no lock (a remote can't unlock it) and no site player (the
+        // remote can't drive the embed page)
+        btnSite = iconButton(R.drawable.ic_pl_touch, "Use the site's player", v -> setSiteMode(true));
+        btnSite.setVisibility(tv ? GONE : VISIBLE);
+        top.addView(btnSite);
+        btnLock = iconButton(R.drawable.ic_pl_lock, "Lock screen", v -> setLocked(true));
+        btnLock.setVisibility(tv ? GONE : VISIBLE);
+        top.addView(btnLock);
         controls.addView(top, new LayoutParams(-1, -2, Gravity.TOP));
 
         // centre: -10 · play/pause · +10
@@ -153,6 +183,7 @@ final class PlayerOverlay extends FrameLayout {
         pp.setMargins(dp(40), 0, dp(40), 0);
         centre.addView(playPause, pp);
         centre.addView(skipButton(true));
+        if (tv) centre.setVisibility(GONE); // TV: play/pause lives in the bottom row
         controls.addView(centre, new LayoutParams(-2, -2, Gravity.CENTER));
 
         // bottom: seek bar + time, then action buttons
@@ -160,6 +191,7 @@ final class PlayerOverlay extends FrameLayout {
         bottom.setOrientation(LinearLayout.VERTICAL);
         bottom.setPadding(dp(16), 0, dp(16), dp(10));
         LinearLayout seekRow = row();
+        seekRowView = seekRow;
         seekRow.setGravity(Gravity.CENTER_VERTICAL);
         seek = new SeekBar(a);
         seek.setMax(1000);
@@ -182,6 +214,7 @@ final class PlayerOverlay extends FrameLayout {
                 scheduleHide();
             }
         });
+        if (tv) { seek.setFocusable(false); seekRow.setPadding(dp(6), 0, dp(10), 0); }
         seekRow.addView(seek, new LinearLayout.LayoutParams(0, dp(40), 1));
         timeLeft = text(13, Color.WHITE, false);
         timeLeft.setPadding(dp(8), 0, 0, 0);
@@ -199,12 +232,28 @@ final class PlayerOverlay extends FrameLayout {
         btnQuality = labelButton(R.drawable.ic_pl_quality, "Quality", v -> showTrackPanel("quality"));
         btnQuality.setVisibility(GONE);
         bottomButtons.addView(btnQuality);
-        btnAudio = labelButton(R.drawable.ic_pl_subtitles, "Audio & Subtitles", v -> showTrackPanel("audio"));
-        btnAudio.setVisibility(GONE);
+        btnAudio = labelButton(R.drawable.ic_pl_subtitles, "Audio & Subtitles", v -> showAudioSubs());
         bottomButtons.addView(btnAudio);
         btnNext = labelButton(R.drawable.ic_pl_next, "Next Episode", v -> fireNext());
         bottomButtons.addView(btnNext);
         bottom.addView(bottomButtons);
+        if (tv) {
+            // order like YouTube TV: play · next · episodes  ……  audio & subs · server · quality · speed · sleep
+            tvPlayBtn = labelButton(R.drawable.ic_pl_play, "Play", v -> togglePlay());
+            View speedBtn = bottomButtons.getChildAt(0), serverBtn = bottomButtons.getChildAt(3);
+            bottomButtons.removeAllViews();
+            bottomButtons.setGravity(Gravity.CENTER_VERTICAL);
+            for (View v : new View[]{tvPlayBtn, btnNext, btnEpisodes}) bottomButtons.addView(v);
+            bottomButtons.addView(new View(a), new LinearLayout.LayoutParams(0, 1, 1));
+            for (View v : new View[]{btnAudio, serverBtn, btnQuality, speedBtn, btnSleep}) bottomButtons.addView(v);
+            tvShelf = new LinearLayout(a);
+            tvShelf.setOrientation(LinearLayout.VERTICAL);
+            tvShelf.setVisibility(GONE);
+            bottom.addView(tvShelf);
+            bottom.setPadding(dp(40), 0, dp(40), dp(22));
+            setFocusable(true);
+            setDescendantFocusability(FOCUS_BEFORE_DESCENDANTS);
+        }
         controls.addView(bottom, new LayoutParams(-1, -2, Gravity.BOTTOM));
 
         // ── always-on-top bits (outside the fading layer) ─────────────────
@@ -215,6 +264,12 @@ final class PlayerOverlay extends FrameLayout {
         indicator.setCompoundDrawablePadding(dp(10));
         indicator.setVisibility(GONE);
         addView(indicator, new LayoutParams(-2, -2, Gravity.CENTER));
+
+        bufferSpin = new ProgressBar(a);
+        bufferSpin.setIndeterminate(true);
+        bufferSpin.setIndeterminateTintList(ColorStateList.valueOf(RED));
+        bufferSpin.setVisibility(GONE);
+        addView(bufferSpin, new LayoutParams(dp(56), dp(56), Gravity.CENTER));
 
         seekHintL = seekHint(Gravity.START | Gravity.CENTER_VERTICAL);
         seekHintR = seekHint(Gravity.END | Gravity.CENTER_VERTICAL);
@@ -268,9 +323,53 @@ final class PlayerOverlay extends FrameLayout {
         siteChip.setBackground(round(0xCC000000, dp(18)));
         siteChip.setVisibility(GONE);
         siteChip.setOnClickListener(v -> setSiteMode(false));
-        LayoutParams scp = new LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
-        scp.setMargins(0, dp(14), dp(14), 0);
+        // bottom-left, clear of the site player's own top bar
+        LayoutParams scp = new LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.START);
+        scp.setMargins(dp(14), 0, 0, dp(110));
         addView(siteChip, scp);
+
+        // ── loading cover (above the embed and the controls) ──────────────
+        cover = new FrameLayout(a);
+        cover.setBackgroundColor(Color.BLACK);
+        cover.setClickable(true); // the embed page underneath never gets touches
+        coverBg = new ImageView(a);
+        coverBg.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        coverBg.setAlpha(0.35f);
+        cover.addView(coverBg, match());
+        View coverShade = new View(a);
+        coverShade.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,
+                new int[]{0xF2000000, 0x66000000}));
+        cover.addView(coverShade, match());
+        LinearLayout cc = new LinearLayout(a);
+        cc.setOrientation(LinearLayout.VERTICAL);
+        cc.setGravity(Gravity.CENTER_HORIZONTAL);
+        cc.setPadding(dp(32), dp(24), dp(32), dp(24));
+        coverTitle = text(tv ? 30 : 24, Color.WHITE, true);
+        coverTitle.setGravity(Gravity.CENTER);
+        cc.addView(coverTitle);
+        coverSub = text(15, 0xFFB3B3B3, false);
+        coverSub.setGravity(Gravity.CENTER);
+        coverSub.setPadding(0, dp(4), 0, 0);
+        cc.addView(coverSub);
+        LinearLayout statusRow = row();
+        statusRow.setGravity(Gravity.CENTER);
+        statusRow.setPadding(0, dp(22), 0, 0);
+        coverSpin = new ProgressBar(a);
+        coverSpin.setIndeterminate(true);
+        coverSpin.setIndeterminateTintList(ColorStateList.valueOf(RED));
+        statusRow.addView(coverSpin, new LinearLayout.LayoutParams(dp(26), dp(26)));
+        coverStatus = text(15, 0xFFE5E5E5, false);
+        coverStatus.setGravity(Gravity.CENTER);
+        coverStatus.setPadding(dp(12), 0, 0, 0);
+        statusRow.addView(coverStatus);
+        cc.addView(statusRow);
+        coverButtons = row();
+        coverButtons.setGravity(Gravity.CENTER);
+        coverButtons.setPadding(0, dp(26), 0, 0);
+        cc.addView(coverButtons);
+        cover.addView(cc, new LayoutParams(-1, -2, Gravity.CENTER));
+        cover.setVisibility(GONE);
+        addView(cover, match());
 
         toastView = text(14, Color.WHITE, false);
         toastView.setPadding(dp(16), dp(10), dp(16), dp(10));
@@ -306,6 +405,7 @@ final class PlayerOverlay extends FrameLayout {
 
     void reset() {
         active = false;
+        bufferSpin.setVisibility(GONE);
         cur = dur = buffered = 0;
         paused = true;
         nextDismissed = nextFired = false;
@@ -333,6 +433,107 @@ final class PlayerOverlay extends FrameLayout {
     boolean isActive() { return active; }
     boolean isPaused() { return paused; }
     float speed() { return speed; }
+
+    // ── loading cover ────────────────────────────────────────────────────────
+
+    /** Opaque "Loading · <server>" screen over the embed page. */
+    void showCover(String status) {
+        coverLoading = status == null;
+        coverStatus.setText(status == null ? loadingText() : status);
+        coverSpin.setVisibility(VISIBLE);
+        coverButtons.removeAllViews();
+        coverButtons.addView(coverButton("Change server", false, v -> showServerPanel()));
+        coverButtons.addView(coverButton("Back", false, v -> host.back()));
+        showCoverView();
+    }
+
+    /** Cover with a message and what to do next (server failed, nothing plays). */
+    void coverError(String msg) {
+        coverLoading = false;
+        coverStatus.setText(msg);
+        coverSpin.setVisibility(GONE);
+        coverButtons.removeAllViews();
+        coverButtons.addView(coverButton("Try another server", true, v -> {
+            showCover("Finding another server…");
+            host.event("nextSource", new JSONObject());
+        }));
+        if (!tv) coverButtons.addView(coverButton("Use the site's player", false, v -> setSiteMode(true)));
+        coverButtons.addView(coverButton("Change server", false, v -> showServerPanel()));
+        coverButtons.addView(coverButton("Back", false, v -> host.back()));
+        showCoverView();
+    }
+
+    private void showCoverView() {
+        if (cover.getVisibility() != VISIBLE) {
+            cover.animate().cancel();
+            cover.setAlpha(1f);
+            cover.setVisibility(VISIBLE);
+        }
+        bufferSpin.setVisibility(GONE);
+        if (tv && coverButtons.getChildCount() > 0) post(() -> coverButtons.getChildAt(0).requestFocus());
+    }
+
+    void hideCover() {
+        if (cover.getVisibility() != VISIBLE) return;
+        cover.animate().cancel();
+        cover.animate().alpha(0f).setDuration(250).withEndAction(() -> {
+            cover.setVisibility(GONE);
+            cover.setAlpha(1f);
+        }).start();
+        if (tv && active) post(this::requestFocus);
+    }
+
+    private String loadingText() {
+        String id = meta.optString("currentSource", "");
+        JSONArray srcs = meta.optJSONArray("sources");
+        if (srcs != null) {
+            for (int i = 0; i < srcs.length(); i++) {
+                JSONObject s = srcs.optJSONObject(i);
+                if (s != null && id.equals(s.optString("id"))) return "Loading · " + s.optString("label", id);
+            }
+        }
+        return "Loading…";
+    }
+
+    boolean coverShown() { return cover.getVisibility() == VISIBLE && cover.getAlpha() > 0.5f; }
+
+    void setCoverBackdrop(Bitmap b) { coverBg.setImageBitmap(b); }
+
+    /** Native player is rebuffering. */
+    void setBuffering(boolean b) {
+        bufferSpin.setVisibility(b && active && !coverShown() ? VISIBLE : GONE);
+    }
+
+    /** ExoPlayer took over (or went away): the site's player makes no sense then. */
+    void setNativeActive(boolean on) {
+        nativeActive = on;
+        btnSite.setVisibility(on || tv ? GONE : VISIBLE);
+        if (on && siteMode) setSiteMode(false);
+        if (!on) bufferSpin.setVisibility(GONE);
+    }
+
+    private TextView coverButton(String label, boolean primary, OnClickListener l) {
+        TextView b = text(15, primary ? Color.BLACK : Color.WHITE, true);
+        b.setText(label);
+        b.setGravity(Gravity.CENTER);
+        b.setPadding(dp(20), dp(11), dp(20), dp(11));
+        b.setMinHeight(dp(46));
+        StateListDrawable bg = new StateListDrawable();
+        GradientDrawable focused = round(primary ? Color.WHITE : 0x66FFFFFF, dp(6));
+        focused.setStroke(dp(2), Color.WHITE);
+        bg.addState(new int[]{android.R.attr.state_focused}, focused);
+        bg.addState(new int[]{android.R.attr.state_pressed}, round(primary ? 0xFFDDDDDD : 0x55FFFFFF, dp(6)));
+        bg.addState(new int[]{}, round(primary ? Color.WHITE : 0x33FFFFFF, dp(6)));
+        b.setBackground(bg);
+        b.setFocusable(true);
+        b.setOnClickListener(l);
+        b.setOnFocusChangeListener((x, has) ->
+                x.animate().scaleX(has ? 1.06f : 1f).scaleY(has ? 1.06f : 1f).setDuration(120).start());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.setMargins(dp(6), dp(6), dp(6), dp(6));
+        b.setLayoutParams(lp);
+        return b;
+    }
 
     /** Back: close panel → unlock prompt → nothing (caller exits). */
     boolean handleBack() {
@@ -367,7 +568,7 @@ final class PlayerOverlay extends FrameLayout {
             setControlsShown(true);
         }
         updatePlayIcon();
-        if (!scrubbing && dragMode != 3) {
+        if (!scrubbing && dragMode != 3 && tvScrub < 0) {
             seek.setProgress((int) (cur / dur * 1000));
             timeLeft.setText("-" + fmt(Math.max(0, dur - cur)));
         }
@@ -479,11 +680,17 @@ final class PlayerOverlay extends FrameLayout {
     }
 
     private void setSiteMode(boolean on) {
+        if (on && nativeActive) return; // the embed is hidden behind ExoPlayer
         siteMode = on;
         closePanel();
+        host.sitePlayer(on);
+        if (on) {
+            cover.setVisibility(GONE);
+            bufferSpin.setVisibility(GONE);
+        }
         controls.setVisibility(on ? GONE : (active ? VISIBLE : GONE));
         siteChip.setVisibility(on ? VISIBLE : GONE);
-        if (on) toast("Using the server's own controls");
+        if (on) toast("Using the site's player (ads possible)");
         else setControlsShown(true);
     }
 
@@ -575,7 +782,6 @@ final class PlayerOverlay extends FrameLayout {
         btnQuality.setVisibility(has && t.optJSONArray("quality") != null
                 && t.optJSONArray("quality").length() > 2 ? VISIBLE : GONE);
         JSONArray au = has ? t.optJSONArray("audio") : null, tx = has ? t.optJSONArray("text") : null;
-        btnAudio.setVisibility(has && ((au != null && au.length() > 1) || (tx != null && tx.length() > 1)) ? VISIBLE : GONE);
         int h = has ? t.optInt("maxHeight") : 0;
         ((TextView) btnQuality.getChildAt(1)).setText(h >= 2000 ? "Quality · 4K" : h >= 1400 ? "Quality · 2K" : "Quality");
     }
@@ -601,6 +807,292 @@ final class PlayerOverlay extends FrameLayout {
                 addTrackRows(list, "text", tx);
             }
         }
+    }
+
+    /**
+     * Audio & Subtitles like Netflix: audio on the left, subtitles on the
+     * right (TV: two rows of cards). Picking one applies it at once.
+     */
+    private void showAudioSubs() {
+        JSONObject t = host.tracks();
+        JSONArray au = t != null ? t.optJSONArray("audio") : null;
+        JSONArray tx = t != null ? t.optJSONArray("text") : null;
+        LinearLayout la, ls;
+        if (tv) {
+            la = openPanel("Audio");
+            ls = tvShelfRow("Subtitles");
+        } else {
+            LinearLayout[] cols = openSplitPanel("Audio", "Subtitles");
+            la = cols[0];
+            ls = cols[1];
+        }
+        fillTracks(la, "audio", au, "Default");
+        fillTracks(ls, "text", tx, "Off");
+    }
+
+    private void fillTracks(LinearLayout list, String kind, JSONArray items, String empty) {
+        if (items == null || items.length() == 0) {
+            addRow(list, empty, null, true, null);
+            return;
+        }
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject it = items.optJSONObject(i);
+            if (it == null) continue;
+            String id = it.optString("id");
+            boolean playable = it.optBoolean("playable", true);
+            View r = addRow(list, it.optString("label"), null, it.optBoolean("selected"), playable ? v -> {
+                host.selectTrack(kind, id);
+                markSelected(list, v);
+            } : null);
+            if (!playable) r.setAlpha(0.4f);
+        }
+    }
+
+    private void markSelected(LinearLayout list, View chosen) {
+        for (int i = 0; i < list.getChildCount(); i++) {
+            View c = list.getChildAt(i);
+            boolean on = c == chosen;
+            c.setActivated(on);
+            if (!tv && c instanceof LinearLayout && ((LinearLayout) c).getChildCount() > 1) {
+                ((LinearLayout) c).getChildAt(0).setVisibility(on ? VISIBLE : INVISIBLE);
+                c.setBackground(on ? round(0x33E50914, 0) : null);
+            }
+        }
+        if (tv) list.setTag(chosen);
+    }
+
+    /** Phone: full-screen two-column panel (Audio | Subtitles). */
+    private LinearLayout[] openSplitPanel(String left, String right) {
+        closePanel();
+        ui.removeCallbacks(hideRunnable);
+        panel = new FrameLayout(activity);
+        panel.setBackgroundColor(0xF20A0A0A);
+        panel.setClickable(true);
+        LinearLayout cols = row();
+        cols.setPadding(dp(40), dp(52), dp(40), dp(16));
+        LinearLayout[] lists = new LinearLayout[2];
+        String[] heads = {left, right};
+        for (int i = 0; i < 2; i++) {
+            LinearLayout col = new LinearLayout(activity);
+            col.setOrientation(LinearLayout.VERTICAL);
+            TextView h = text(20, Color.WHITE, true);
+            h.setText(heads[i]);
+            h.setPadding(dp(20), 0, 0, dp(10));
+            col.addView(h);
+            ScrollView sv = new ScrollView(activity);
+            LinearLayout l = new LinearLayout(activity);
+            l.setOrientation(LinearLayout.VERTICAL);
+            sv.addView(l);
+            col.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1));
+            cols.addView(col, new LinearLayout.LayoutParams(0, -1, 1));
+            lists[i] = l;
+        }
+        panel.addView(cols, match());
+        ImageView close = iconButton(R.drawable.ic_pl_close, "Close", v -> closePanel());
+        LayoutParams cp = new LayoutParams(dp(48), dp(48), Gravity.TOP | Gravity.END);
+        cp.setMargins(0, dp(12), dp(16), 0);
+        panel.addView(close, cp);
+        addView(panel, match());
+        setControlsShown(false);
+        return lists;
+    }
+
+    // ── TV: zones, shelf rows, cards ─────────────────────────────────────────
+
+    private LinearLayout tvShelfRow(String heading) {
+        TextView h = text(15, 0xFFD8D8D8, true);
+        h.setText(heading);
+        h.setPadding(dp(4), dp(14), 0, dp(8));
+        tvShelf.addView(h);
+        HorizontalScrollView hsv = new HorizontalScrollView(activity);
+        hsv.setHorizontalScrollBarEnabled(false);
+        hsv.setClipToPadding(false);
+        hsv.setPadding(dp(6), dp(6), dp(6), dp(6));
+        LinearLayout l = row();
+        hsv.addView(l);
+        tvShelf.addView(hsv);
+        tvShelfRows.add(l);
+        return l;
+    }
+
+    private View addCard(LinearLayout list, String label, String badge, boolean selected, OnClickListener click) {
+        LinearLayout c = new LinearLayout(activity);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setPadding(dp(16), dp(12), dp(16), dp(12));
+        c.setMinimumWidth(dp(160));
+        TextView t = text(15, Color.WHITE, true);
+        t.setText(label);
+        t.setMaxLines(2);
+        t.setEllipsize(TextUtils.TruncateAt.END);
+        t.setMaxWidth(dp(240));
+        c.addView(t);
+        if (badge != null && !badge.isEmpty()) {
+            TextView b = text(11, Color.WHITE, true);
+            b.setText(badge);
+            b.setPadding(dp(6), dp(2), dp(6), dp(2));
+            b.setBackground(round(0xFF3A3A42, dp(3)));
+            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-2, -2);
+            bp.topMargin = dp(6);
+            c.addView(b, bp);
+        }
+        StateListDrawable bg = new StateListDrawable();
+        GradientDrawable f = round(0xFF2C2C34, dp(8));
+        f.setStroke(dp(3), Color.WHITE);
+        GradientDrawable on = round(0xFF26262D, dp(8));
+        on.setStroke(dp(2), RED);
+        bg.addState(new int[]{android.R.attr.state_focused}, f);
+        bg.addState(new int[]{android.R.attr.state_activated}, on);
+        bg.addState(new int[]{}, round(0xFF1C1C22, dp(8)));
+        c.setBackground(bg);
+        c.setActivated(selected);
+        if (selected) list.setTag(c);
+        if (click != null) {
+            c.setFocusable(true);
+            c.setOnClickListener(click);
+            c.setOnFocusChangeListener((x, has) ->
+                    x.animate().scaleX(has ? 1.06f : 1f).scaleY(has ? 1.06f : 1f).setDuration(120).start());
+        } else {
+            c.setAlpha(0.7f);
+        }
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.setMargins(0, 0, dp(12), 0);
+        list.addView(c, lp);
+        return c;
+    }
+
+    private void tvHighlightScrub(boolean on) {
+        if (seekRowView == null) return;
+        seekRowView.setBackground(on ? round(0x26FFFFFF, dp(20)) : null);
+        seek.setThumbTintList(ColorStateList.valueOf(on ? Color.WHITE : RED));
+    }
+
+    private void tvEnterScrub() {
+        tvZone = 0;
+        tvScrub = -1;
+        tvHighlightScrub(true);
+        requestFocus(); // nothing in the button row looks focused
+    }
+
+    private void tvEnterRow(View target) {
+        tvZone = 1;
+        tvScrub = -1;
+        tvHighlightScrub(false);
+        View t = target != null && target.isShown() && target.getParent() == bottomButtons ? target : tvPlayBtn;
+        t.requestFocus();
+    }
+
+    /** Focus row `row`, or the nearest row in direction `dir` that has something to pick. */
+    private boolean tvFocusShelf(int row, int dir) {
+        for (int r = row; r >= 0 && r < tvShelfRows.size(); r += dir) {
+            if (tvFocusShelf(r)) return true;
+        }
+        return false;
+    }
+
+    private boolean tvFocusShelf(int row) {
+        if (row < 0 || row >= tvShelfRows.size()) return false;
+        LinearLayout l = tvShelfRows.get(row);
+        View sel = l.getTag() instanceof View ? (View) l.getTag() : null;
+        if (sel == null || !sel.isFocusable()) {
+            for (int i = 0; i < l.getChildCount(); i++) {
+                if (l.getChildAt(i).isFocusable()) { sel = l.getChildAt(i); break; }
+            }
+        }
+        if (sel == null) return false;
+        tvZone = 2;
+        tvHighlightScrub(false);
+        sel.requestFocus();
+        return true;
+    }
+
+    private int tvShelfRowOfFocus() {
+        if (tvZone != 2) return -1;
+        View f = findFocus();
+        for (int i = 0; i < tvShelfRows.size(); i++) {
+            for (View p = f; p != null && p != this; p = p.getParent() instanceof View ? (View) p.getParent() : null) {
+                if (p == tvShelfRows.get(i)) return i;
+            }
+        }
+        return 0;
+    }
+
+    /**
+     * YouTube-TV-style remote handling.
+     * Hidden: OK pauses + shows, ◀▶ seek 10 s, ▲▼ show.
+     * Seek bar: ◀▶ scrub (faster when held), OK jumps / plays-pauses, ▲ hides, ▼ buttons.
+     * Buttons / shelf: ◀▶ OK handled by Android focus; ▲▼ move between rows.
+     */
+    private boolean onTvKey(KeyEvent e) {
+        int k = e.getKeyCode();
+        boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
+        switch (k) {
+            case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
+            case KeyEvent.KEYCODE_MEDIA_PLAY:
+            case KeyEvent.KEYCODE_MEDIA_PAUSE:
+                if (down) { togglePlay(); setControlsShown(true); }
+                return true;
+            case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD:
+                if (down) doubleTapSeek(10);
+                return true;
+            case KeyEvent.KEYCODE_MEDIA_REWIND:
+                if (down) doubleTapSeek(-10);
+                return true;
+        }
+        boolean up = k == KeyEvent.KEYCODE_DPAD_UP, dn = k == KeyEvent.KEYCODE_DPAD_DOWN;
+        boolean left = k == KeyEvent.KEYCODE_DPAD_LEFT, right = k == KeyEvent.KEYCODE_DPAD_RIGHT;
+        boolean ok = k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER;
+        if (!(up || dn || left || right || ok)) return false;
+        // buttons + shelf: Android moves focus sideways and clicks
+        if (controlsShown && tvZone != 0 && (left || right || ok)) {
+            scheduleHide();
+            return false;
+        }
+        if (!down) return true;
+        if (!controlsShown) {
+            if (ok) {
+                if (skipBtn.getVisibility() == VISIBLE) doSkip();
+                else if (nextBox.getVisibility() == VISIBLE) fireNext();
+                else { togglePlay(); setControlsShown(true); }
+            } else if (left || right) {
+                doubleTapSeek(left ? -10 : 10);
+            } else {
+                setControlsShown(true);
+            }
+            return true;
+        }
+        if (tvZone == 0) {
+            if (left || right) {
+                int step = 10 * (1 + Math.min(5, e.getRepeatCount() / 4));
+                double base = tvScrub >= 0 ? tvScrub : cur;
+                tvScrub = clamp((float) (base + (left ? -step : step)), 0f, (float) Math.max(0, dur - 1));
+                if (dur > 0) seek.setProgress((int) (tvScrub / dur * 1000));
+                timeLeft.setText(fmt(tvScrub) + " / " + fmt(dur));
+                scheduleHide();
+            } else if (ok) {
+                if (tvScrub >= 0) { seekTo(tvScrub); tvScrub = -1; }
+                else togglePlay();
+                scheduleHide();
+            } else if (up) {
+                setControlsShown(false);
+            } else {
+                tvEnterRow(null);
+                scheduleHide();
+            }
+            return true;
+        }
+        if (tvZone == 1) {
+            if (up) tvEnterScrub();
+            else if (panel != null) tvFocusShelf(0, 1);
+            scheduleHide();
+            return true;
+        }
+        int r = tvShelfRowOfFocus();
+        if (up) {
+            if (!tvFocusShelf(r - 1, -1)) closePanel();
+        } else {
+            tvFocusShelf(r + 1, 1);
+        }
+        return true;
     }
 
     private void addTrackRows(LinearLayout list, String kind, JSONArray items) {
@@ -743,6 +1235,18 @@ final class PlayerOverlay extends FrameLayout {
     private LinearLayout openPanel(String heading) {
         closePanel();
         ui.removeCallbacks(hideRunnable);
+        if (tv) {
+            // shelf of cards under the buttons; `panel` is only a marker here
+            tvOpener = findFocus();
+            panel = new FrameLayout(activity);
+            addView(panel, new LayoutParams(0, 0));
+            tvShelf.removeAllViews();
+            tvShelfRows.clear();
+            tvShelf.setVisibility(VISIBLE);
+            LinearLayout l = tvShelfRow(heading);
+            post(() -> tvFocusShelf(0, 1));
+            return l;
+        }
         panel = new FrameLayout(activity);
         panel.setBackgroundColor(0x99000000);
         panel.setOnClickListener(v -> closePanel());
@@ -772,6 +1276,7 @@ final class PlayerOverlay extends FrameLayout {
     }
 
     private View addRow(LinearLayout list, String label, String badge, boolean selected, OnClickListener click) {
+        if (tv && panel != null) return addCard(list, label, badge, selected, click);
         LinearLayout r = row();
         r.setGravity(Gravity.CENTER_VERTICAL);
         r.setMinimumHeight(dp(52));
@@ -808,6 +1313,12 @@ final class PlayerOverlay extends FrameLayout {
         if (panel == null) return;
         removeView(panel);
         panel = null;
+        if (tv) {
+            tvShelf.removeAllViews();
+            tvShelfRows.clear();
+            tvShelf.setVisibility(GONE);
+            if (controlsShown) tvEnterRow(tvOpener);
+        }
         scheduleHide();
     }
 
@@ -825,8 +1336,12 @@ final class PlayerOverlay extends FrameLayout {
 
     private void setControlsShown(boolean show) {
         if (locked || siteMode) show = false;
+        boolean was = controlsShown;
         controlsShown = show;
-        if (show && tv && active && panel == null && findFocus() == null) post(() -> playPause.requestFocus());
+        if (tv && active) {
+            if (show && !was) tvEnterScrub();
+            if (!show) { tvScrub = -1; tvHighlightScrub(false); }
+        }
         controls.animate().cancel();
         controls.animate().alpha(show ? 1f : 0f).setDuration(show ? 150 : 250)
                 .withStartAction(() -> { if (controlsShown) controls.setVisibility(active ? VISIBLE : GONE); })
@@ -838,7 +1353,7 @@ final class PlayerOverlay extends FrameLayout {
 
     private void scheduleHide() {
         ui.removeCallbacks(hideRunnable);
-        ui.postDelayed(hideRunnable, HIDE_DELAY);
+        ui.postDelayed(hideRunnable, tv ? 5000 : HIDE_DELAY);
     }
 
     private void flashUnlock() {
@@ -856,11 +1371,19 @@ final class PlayerOverlay extends FrameLayout {
 
     private void updatePlayIcon() {
         playPause.setImageResource(paused ? R.drawable.ic_pl_play : R.drawable.ic_pl_pause);
+        if (tvPlayBtn != null) {
+            ((ImageView) tvPlayBtn.getChildAt(0)).setImageResource(paused ? R.drawable.ic_pl_play : R.drawable.ic_pl_pause);
+            ((TextView) tvPlayBtn.getChildAt(1)).setText(paused ? "Play" : "Pause");
+        }
     }
 
     private void refreshMetaViews() {
         title.setText(meta.optString("title", ""));
         String sub = meta.optString("subtitle", "");
+        coverTitle.setText(meta.optString("title", ""));
+        coverSub.setText(sub);
+        coverSub.setVisibility(sub.isEmpty() ? GONE : VISIBLE);
+        if (coverLoading) coverStatus.setText(loadingText());
         subtitle.setText(sub);
         subtitle.setVisibility(sub.isEmpty() ? GONE : VISIBLE);
         btnEpisodes.setVisibility(meta.optJSONObject("episodes") != null ? VISIBLE : GONE);
@@ -988,6 +1511,7 @@ final class PlayerOverlay extends FrameLayout {
      */
     boolean onKey(KeyEvent e) {
         if (!active || siteMode || inPip) return false;
+        if (tv) return onTvKey(e);
         int k = e.getKeyCode();
         if (e.getAction() != KeyEvent.ACTION_DOWN) {
             return k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER

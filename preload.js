@@ -117,6 +117,9 @@ contextBridge.exposeInMainWorld("electron", {
   getCacheSize: () => ipcRenderer.invoke("get-cache-size"),
   getDownloadsSize: () => ipcRenderer.invoke("get-downloads-size"),
   clearAppCache: () => ipcRenderer.invoke("clear-app-cache"),
+  // Superstream controls for the embed player (src/ipc/embedControl.js)
+  embedState: (args) => ipcRenderer.invoke("embed-state", args),
+  embedCommand: (args) => ipcRenderer.invoke("embed-command", args),
   queryVideoProgress: (webContentsId) =>
     ipcRenderer.invoke("query-video-progress", webContentsId),
   clearWatchData: () => ipcRenderer.invoke("clear-watch-data"),

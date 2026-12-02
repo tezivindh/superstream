@@ -3,7 +3,10 @@
     "close": "",
     "save": "",
     "movie": "",
-    "series": ""
+    "series": "",
+    "inMyList": "Dans ma liste",
+    "myList": "Ma liste",
+    "watchTogether": "Regarder ensemble"
   },
   "sidebar": {
     "search": "",
@@ -746,7 +749,8 @@
     "download": "",
     "noProgressTrackingTitle": "",
     "noTracking": "",
-    "markProgress": ""
+    "markProgress": "",
+    "resetProgress": "Réinitialiser la progression"
   },
   "home": {
     "rows": {
@@ -754,7 +758,8 @@
       "recommended": "",
       "trendingMovies": "",
       "trendingTV": "",
-      "topRated": ""
+      "topRated": "",
+      "newEpisodes": "Nouveaux épisodes"
     },
     "offline": {
       "title": "",
@@ -968,5 +973,62 @@
       "downloadingClickView": "",
       "downloadedClickView": ""
     }
+  },
+  "nf": {
+    "play": "Lecture",
+    "moreInfo": "Plus d'infos",
+    "myList": "Ma liste",
+    "inMyList": "Dans ma liste",
+    "series": "Série",
+    "film": "Film",
+    "trendingNow": "Tendance",
+    "muteTrailer": "Couper le son de la bande-annonce",
+    "unmuteTrailer": "Activer le son de la bande-annonce",
+    "server": "Serveur",
+    "choose": "Choisir",
+    "close": "Fermer",
+    "top10Movies": "Top 10 des films de la semaine",
+    "top10Series": "Top 10 des séries de la semaine",
+    "browseByGenre": "Parcourir par genre",
+    "newEpisodes": "Nouveaux épisodes",
+    "searchFailed": "La recherche ne fonctionne pas pour le moment. Vérifiez votre connexion.",
+    "loadFailed": "Chargement impossible. Vérifiez votre connexion.",
+    "retry": "Réessayer"
+  },
+  "player": {
+    "adsPossible": "publicités possibles",
+    "audio": "Audio",
+    "audioSubs": "Audio et sous-titres",
+    "back": "Retour",
+    "changeServer": "Changer de serveur",
+    "defaultAudio": "Par défaut",
+    "didntPlay": "N'a pas fonctionné",
+    "fullscreen": "Plein écran",
+    "live": "En direct",
+    "loadingFrom": "Chargement · {{server}}",
+    "mute": "Muet",
+    "nextEpisode": "Épisode suivant",
+    "noServerPlayed": "{{a}} n'a pas pu lire ce titre. Essayez un autre serveur ou le lecteur du site.",
+    "normal": "Normale",
+    "off": "Désactivés",
+    "pause": "Pause",
+    "play": "Lecture",
+    "seek": "Avancer",
+    "servers": "Serveurs",
+    "sitePlayerOn": "Lecteur du site (publicités possibles)",
+    "slowHint": "Trop long ? Utilisez le lecteur du site",
+    "speed": "Vitesse",
+    "subtitles": "Sous-titres",
+    "tryAnother": "Essayer un autre serveur",
+    "tryingNext": "{{a}} ne fonctionne pas. Essai de {{b}}…",
+    "useSitePlayer": "Utiliser le lecteur du site",
+    "useSuperstreamControls": "Revenir aux commandes Superstream",
+    "volume": "Volume"
+  },
+  "tabs": {
+    "home": "Accueil",
+    "search": "Recherche",
+    "myList": "Ma liste",
+    "settings": "Paramètres"
   }
 }

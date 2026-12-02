@@ -26,6 +26,8 @@ let currentEl = null;
 function isVisible(el) {
   if (!el || !(el instanceof HTMLElement)) return false;
   if (el.closest("[data-gamepad-ignore]")) return false;
+  // mouse-only helpers (e.g. Netflix row arrows) are skipped explicitly
+  if (el.getAttribute("tabindex") === "-1" && el.tagName === "BUTTON") return false;
   const style = getComputedStyle(el);
   if (style.visibility === "hidden" || style.display === "none") return false;
   if (el.offsetParent === null && style.position !== "fixed") return false;

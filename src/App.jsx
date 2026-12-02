@@ -59,6 +59,9 @@ import {
   DEFAULT_UPDATE_SOURCE,
 } from "./utils/updates";
 
+// Main tabs (tab bar / sidebar): each starts its own Back history.
+const ROOT_TABS = ["home", "history", "downloads", "settings"];
+
 export default function App() {
   const { t } = useTranslation();
   // apiKey loaded async from secure storage (OS keychain)
@@ -85,8 +88,15 @@ export default function App() {
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [platform, setPlatform] = useState(null);
 
-  // Navigation history (Android Back button / remote Back)
+  // Navigation history (Android Back button / remote Back, Alt+←).
+  // Tapping a main tab starts a fresh history for that tab: Back from a
+  // non-Home tab goes to Home, Back on Home leaves the app.
   const [navStack, setNavStack] = useState([]);
+  // Main tab the current page belongs to (tab bar highlight on detail pages)
+  const [rootTab, setRootTab] = useState("home");
+  // One-shot "start playing" request for the opened title (Home billboard
+  // Play / Continue Watching). Never stored in the nav stack or history.
+  const [autoplayReq, setAutoplayReq] = useState(null); // {key, n}
 
   const [saved, setSaved] = useState(() => storage.get("saved") || {});
   // Separate order array for drag-and-drop reordering
@@ -709,6 +719,8 @@ export default function App() {
 
   // ── Navigation ────────────────────────────────────────────────────────────
   // Refs so navigate/navigateBack never need page/selected as deps
+  const rootTabRef = useRef(rootTab);
+  rootTabRef.current = rootTab;
   const pageRef = useRef(page);
   const selectedRef = useRef(selected);
   useEffect(() => {
@@ -724,6 +736,8 @@ export default function App() {
       const last = prev[prev.length - 1];
       setPage(last.page);
       setSelected(last.selected);
+      if (last.rootTab) setRootTab(last.rootTab);
+      setAutoplayReq(null);
       // Come back where you were (rows/images may still be loading: retry)
       for (const ms of [0, 120, 400]) {
         setTimeout(() => {
@@ -745,14 +759,21 @@ export default function App() {
       mainEl()?.scrollTo({ top: 0, behavior: "smooth" });
       return;
     }
-    setNavStack((prev) => [
-      ...prev,
-      {
-        page: pageRef.current,
-        selected: selectedRef.current,
-        scroll: mainEl()?.scrollTop || 0,
-      },
-    ]);
+    if (!data && ROOT_TABS.includes(pg)) {
+      // main tab: fresh history (Home is the bottom of every other tab)
+      setNavStack(pg === "home" ? [] : [{ page: "home", selected: null, scroll: 0, rootTab: "home" }]);
+      setRootTab(pg);
+    } else {
+      setNavStack((prev) => [
+        ...prev,
+        {
+          page: pageRef.current,
+          selected: selectedRef.current,
+          scroll: mainEl()?.scrollTop || 0,
+          rootTab: rootTabRef.current,
+        },
+      ]);
+    }
     setSelected(data);
     setPage(pg);
     setTimeout(() => {
@@ -793,10 +814,26 @@ export default function App() {
         e.preventDefault();
         window.location.reload();
       }
+      // Alt+← : back (no on-screen Back button)
+      if (e.altKey && e.key === "ArrowLeft" && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        navigateBack();
+      }
+    };
+    // Mouse "back" side button
+    const mouseBack = (e) => {
+      if (e.button === 3) {
+        e.preventDefault();
+        navigateBack();
+      }
     };
     window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
-  }, []);
+    window.addEventListener("mouseup", mouseBack);
+    return () => {
+      window.removeEventListener("keydown", handler);
+      window.removeEventListener("mouseup", mouseBack);
+    };
+  }, [navigateBack]);
 
   // ── Controller / gamepad navigation ─────────────────────────────────────
   const [gamepadEnabled, setGamepadEnabled] = useState(
@@ -867,10 +904,20 @@ export default function App() {
 
   const handleSelectResult = useCallback(
     (item) => {
-      navigate(item.media_type === "tv" ? "tv" : "movie", item);
+      const type = item.media_type === "tv" ? "tv" : "movie";
+      // {...item, __autoplay: true}: open and start playing (once)
+      if (item.__autoplay) {
+        const { __autoplay, ...clean } = item;
+        setAutoplayReq({ key: `${type}_${clean.id}`, n: Date.now() });
+        navigate(type, clean);
+        return;
+      }
+      setAutoplayReq(null);
+      navigate(type, item);
     },
     [navigate],
   );
+  const autoplayDone = useCallback(() => setAutoplayReq(null), []);
 
   // Browse by genre: from search chips, Home, or the genre page itself
   useEffect(() => {
@@ -1130,6 +1177,7 @@ export default function App() {
           <MobileTabBar
             page={page}
             searchOpen={showSearch}
+            rootTab={rootTab}
             onNavigate={navigate}
             onSearch={() => setShowSearch(true)}
           />
@@ -1206,6 +1254,10 @@ export default function App() {
             )}
             {page === "movie" && selected && (
               <MoviePage
+                // new title = fresh page: playback never carries over
+                key={`movie_${selected.id}`}
+                autoplay={autoplayReq?.key === `movie_${selected.id}` ? autoplayReq.n : null}
+                onAutoplayDone={autoplayDone}
                 item={selected}
                 apiKey={apiKey}
                 playerSettings={playerSettings}
@@ -1228,6 +1280,9 @@ export default function App() {
             )}
             {page === "tv" && selected && (
               <TVPage
+                key={`tv_${selected.id}`}
+                autoplay={autoplayReq?.key === `tv_${selected.id}` ? autoplayReq.n : null}
+                onAutoplayDone={autoplayDone}
                 item={selected}
                 apiKey={apiKey}
                 playerSettings={playerSettings}

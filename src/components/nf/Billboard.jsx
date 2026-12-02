@@ -2,6 +2,7 @@
 // overview and Play / More Info. Phone: a tall poster card with genres and
 // Play / My List (CSS switches the layout via html.phone).
 import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { imgUrl, tmdbFetch } from "../../utils/api";
 import { getTrailerStream, trailerPreviewsAllowed } from "../../utils/invidious";
 import { isAndroid, isTV } from "../../platform";
@@ -84,6 +85,7 @@ function useTrailerPreview(item, apiKey, rootRef) {
 }
 
 export default function Billboard({ item, inList, onPlay, onInfo, onToggleList, apiKey }) {
+  const { t } = useTranslation();
   const rootRef = useRef(null);
   const [muted, setMuted] = useState(true);
   const preview = useTrailerPreview(item, apiKey, rootRef);
@@ -144,7 +146,7 @@ export default function Billboard({ item, inList, onPlay, onInfo, onToggleList, 
             const f = rootRef.current?.querySelector("iframe");
             if (f) ytCommand(f, next ? "mute" : "unMute");
           }}
-          aria-label={muted ? "Unmute trailer" : "Mute trailer"}
+          aria-label={muted ? t("nf.unmuteTrailer", "Unmute trailer") : t("nf.muteTrailer", "Mute trailer")}
         >
           <VolumeIcon muted={muted} />
         </button>
@@ -152,7 +154,7 @@ export default function Billboard({ item, inList, onPlay, onInfo, onToggleList, 
 
       <div className="nf-billboard-body">
         <div className="nf-billboard-kicker">
-          {isSeries ? "Series" : "Film"} · Trending now
+          {isSeries ? t("nf.series", "Series") : t("nf.film", "Film")} · {t("nf.trendingNow", "Trending now")}
         </div>
         <h1 className="nf-billboard-title">{title}</h1>
         <div className="nf-billboard-meta">
@@ -169,7 +171,7 @@ export default function Billboard({ item, inList, onPlay, onInfo, onToggleList, 
         )}
         <div className="nf-billboard-actions">
           <button className="nf-btn nf-btn-play" onClick={() => onPlay(item)}>
-            <PlayIcon /> Play
+            <PlayIcon /> {t("nf.play", "Play")}
           </button>
           <button
             className="nf-btn nf-btn-list"
@@ -177,10 +179,10 @@ export default function Billboard({ item, inList, onPlay, onInfo, onToggleList, 
             aria-pressed={!!inList}
           >
             {inList ? <BookmarkFillIcon /> : <BookmarkIcon />}
-            {inList ? "In My List" : "My List"}
+            {inList ? t("nf.inMyList", "In My List") : t("nf.myList", "My List")}
           </button>
           <button className="nf-btn nf-btn-info" onClick={() => onInfo(item)}>
-            <InfoIcon /> More Info
+            <InfoIcon /> {t("nf.moreInfo", "More Info")}
           </button>
         </div>
       </div>

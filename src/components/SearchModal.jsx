@@ -44,6 +44,8 @@ export default function SearchModal({ apiKey, onSelect, onClose, offline }) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [retryTick, setRetryTick] = useState(0);
   const [history, setHistory] = useState(loadHistory);
   const inputRef = useRef();
 
@@ -53,8 +55,10 @@ export default function SearchModal({ apiKey, onSelect, onClose, offline }) {
   }, []);
 
   useEffect(() => {
+    setFailed(false);
     if (!query.trim()) {
       setResults([]);
+      setLoading(false);
       return;
     }
     let mounted = true;
@@ -72,14 +76,22 @@ export default function SearchModal({ apiKey, onSelect, onClose, offline }) {
               .slice(0, 12),
           );
         }
-      } catch {}
+      } catch {
+        if (mounted) {
+          setResults([]);
+          setFailed(true);
+        }
+      }
       if (mounted) setLoading(false);
     }, 380);
     return () => {
       mounted = false;
       clearTimeout(timer);
+      // a newer query (or clearing the box) takes over: never leave the
+      // spinner of an abandoned request on screen
+      setLoading(false);
     };
-  }, [query, apiKey]);
+  }, [query, apiKey, retryTick]);
 
   const addToHistory = useCallback((term) => {
     const trimmed = term.trim();
@@ -200,7 +212,16 @@ export default function SearchModal({ apiKey, onSelect, onClose, offline }) {
             </div>
           )}
 
-          {!loading && query && results.length === 0 && (
+          {!loading && query && failed && (
+            <div className="search-empty">
+              {t("nf.searchFailed", "Search isn't working right now. Check your connection.")}{" "}
+              <button className="nf-btn nf-btn-info" onClick={() => setRetryTick((n) => n + 1)}>
+                {t("nf.retry", "Try again")}
+              </button>
+            </div>
+          )}
+
+          {!loading && query && !failed && results.length === 0 && (
             <div className="search-empty">{t("search.noResults", { query })}</div>
           )}
 
