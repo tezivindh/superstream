@@ -936,14 +936,14 @@ public class StreamPlayerPlugin extends Plugin {
         String kind = type.contains("hls") || lower.contains(".m3u8") ? "hls"
                 : type.contains("dash") || lower.contains(".mpd") ? "dash" : "file";
         if (overlay != null) overlay.showCover("Switching to " + label + "…");
-        if (streamHeaders == null) {
-            Map<String, String> h = new HashMap<>();
-            String cookie = CookieManager.getInstance().getCookie(url);
-            if (cookie != null) h.put("Cookie", cookie);
-            if (openUserAgent != null) h.put("User-Agent", openUserAgent);
-            if (webView.getUrl() != null) h.put("Referer", webView.getUrl());
-            streamHeaders = h;
-        }
+        // Fresh headers for this URL only: never reuse cookies captured for the
+        // previous stream (the site's list may point at another host).
+        Map<String, String> h = new HashMap<>();
+        String cookie = CookieManager.getInstance().getCookie(url);
+        if (cookie != null) h.put("Cookie", cookie);
+        if (openUserAgent != null) h.put("User-Agent", openUserAgent);
+        if (webView.getUrl() != null) h.put("Referer", webView.getUrl());
+        streamHeaders = h;
         stopNative(false);
         streamUrl = url;
         streamKind = kind;
