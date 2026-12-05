@@ -11,7 +11,7 @@ export const PROFILE_KEYS = new Set([
   "historyEnabled", "librarySort", "homeRowOrder", "homeRowVisible",
   "homeViewMode", "startPage", "playerSource", "hianimeDubMode",
   "introSkipMode", "autoplayNextEnabled", "autoplayNextDuration",
-  "autoplayNextLayout", "subtitleLang", "subtitleDownload", "ageLimit",
+  "autoplayNextLayout", "subtitleLang", "audioLang", "subtitleDownload", "ageLimit",
   "ratingCountry", "watchedThreshold", "episodeReleaseCache",
   "notifyNewEpisode", "sourceFailoverCache", "accentColor", "accentInPlayer",
   "theme", "customThemeVars", "fontSize", "compactMode", "reduceAnimations",

@@ -45,6 +45,8 @@
     "margin:0!important;padding:0!important;border:0!important;transform:none!important;" +
     "z-index:2147483646!important;background:#000!important;opacity:1!important;display:block!important}" +
     "video[data-sb-keep]{object-fit:contain!important}" +
+    // "fill the screen" (phones, like Netflix's zoom): crop instead of letterbox
+    "html[data-sb-fill] video[data-sb-keep]{object-fit:cover!important}" +
     "iframe[data-sb-keep]{pointer-events:auto!important}" +
     "video::-webkit-media-controls,video::-webkit-media-controls-enclosure," +
     "video::-webkit-media-controls-panel,video::-webkit-media-controls-overlay-play-button," +
@@ -304,8 +306,140 @@
     v.__sbSubId = label;
   }
 
+  // Some embeds get one file per dub from their own API
+  // ({streams:[{name:"Orion · Tamil", url, type}]}) and only play one. List
+  // those so the app can offer every language (it plays the picked file itself).
+  var LANG_WORDS = /\b(original|hindi|tamil|telugu|malayalam|kannada|bengali|marathi|gujarati|punjabi|english|japanese|korean|chinese|spanish|french|german|italian|portuguese|russian|arabic|turkish)\b/i;
+  var altStreams = null, altSeen = {};
+  var SOURCE_API = /\/api\/(source|sources|stream|streams)\b/i;
+  function parseStreams(j, base) {
+    var arr = j && (j.streams || j.sources);
+    if (!Array.isArray(arr)) return;
+    var out = [], langs = {};
+    for (var k = 0; k < arr.length; k++) {
+      var s = arr[k], u = s && (s.url || s.file || s.src);
+      var m = LANG_WORDS.exec(String((s && (s.name || s.label || s.language || s.lang)) || ""));
+      if (!u || !m) continue;
+      var label = m[1].charAt(0).toUpperCase() + m[1].slice(1).toLowerCase();
+      if (langs[label]) continue;
+      langs[label] = 1;
+      out.push({ label: label, url: new URL(u, base).href, type: String(s.type || "") });
+    }
+    if (out.length >= 2) altStreams = out;
+  }
+  // Catch the site's own request as it happens (Android injects this before
+  // the page runs; sites may clear their resource timing list later).
+  try {
+    var origFetch = window.fetch;
+    if (origFetch && !origFetch.__sb) {
+      var sbFetch = function (input) {
+        var p = origFetch.apply(this, arguments);
+        try {
+          var url = typeof input === "string" ? input : (input && input.url) || "";
+          if (SOURCE_API.test(url)) {
+            var abs = new URL(url, location.href).href;
+            altSeen[abs] = 1;
+            p.then(function (r) {
+              r.clone().json().then(function (j) { parseStreams(j, abs); }).catch(function () {});
+            }).catch(function () {});
+          }
+        } catch (e) {}
+        return p;
+      };
+      sbFetch.__sb = 1;
+      window.fetch = sbFetch;
+    }
+    var xo = XMLHttpRequest.prototype.open;
+    if (!xo.__sb) {
+      var sbOpen = function (m, url) {
+        try {
+          if (SOURCE_API.test(String(url))) {
+            var abs = new URL(String(url), location.href).href, xhr = this;
+            altSeen[abs] = 1;
+            xhr.addEventListener("load", function () {
+              try { parseStreams(JSON.parse(xhr.responseText), abs); } catch (e) {}
+            });
+          }
+        } catch (e) {}
+        return xo.apply(this, arguments);
+      };
+      sbOpen.__sb = 1;
+      XMLHttpRequest.prototype.open = sbOpen;
+    }
+  } catch (e) {}
+  // Sites that cache their source list in storage (e.g. "vidrift:src:<id>:movie:orion"):
+  // use the entry whose key carries this page's title id.
+  var storageScanned = false;
+  function scanStorage() {
+    storageScanned = true;
+    var ids = (location.pathname + location.search).match(/\d{3,}/g) || [];
+    [window.sessionStorage, window.localStorage].forEach(function (st) {
+      try {
+        for (var i = 0; st && i < st.length && !altStreams; i++) {
+          var k = st.key(i);
+          if (!ids.some(function (id) { return k.indexOf(id) >= 0; })) continue;
+          var v = st.getItem(k);
+          if (!v || v.length > 300000 || v.indexOf("streams") < 0) continue;
+          try { parseStreams(JSON.parse(v), location.href); } catch (e) {}
+        }
+      } catch (e) {}
+    });
+  }
+  // Windows injects after load: fall back to the resource list + one refetch.
+  function siteStreams() {
+    if (altStreams) return altStreams;
+    scanStorage(); // cheap; the site may write its cache after we first look
+    if (altStreams) return altStreams;
+    try {
+      var es = performance.getEntriesByType("resource");
+      for (var i = 0; i < es.length; i++) {
+        var n = es[i].name;
+        if (altSeen[n] || !SOURCE_API.test(n)) continue;
+        if (new URL(n).origin !== location.origin) continue;
+        altSeen[n] = 1;
+        (function (src) {
+          (origFetch || fetch).call(window, src, { credentials: "include" })
+            .then(function (r) { return r.json(); })
+            .then(function (j) { parseStreams(j, src); })
+            .catch(function () {});
+        })(n);
+      }
+    } catch (e) {}
+    return altStreams;
+  }
+
+  // The site's own audio menu (buttons with data-audio="N" named by language):
+  // the app presses one and plays the file the site then loads.
+  function domAudio() {
+    var els = document.querySelectorAll("[data-audio]"), out = [], seen = {};
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i], m = LANG_WORDS.exec(el.textContent || "");
+      if (!m) continue;
+      var label = m[1].charAt(0).toUpperCase() + m[1].slice(1).toLowerCase();
+      if (seen[label]) continue;
+      seen[label] = 1;
+      var cls = String(el.className && el.className.baseVal != null ? el.className.baseVal : el.className || "");
+      out.push({
+        label: label,
+        url: "",
+        type: "",
+        dom: el.getAttribute("data-audio"),
+        selected: /\b(active|selected|current|checked|is-active)\b/.test(cls) ||
+          el.getAttribute("aria-checked") === "true" || el.getAttribute("aria-selected") === "true",
+      });
+    }
+    return out.length >= 2 ? out : null;
+  }
+  window.__sbClickAudio = function (dom) {
+    var el = document.querySelector('[data-audio="' + String(dom).replace(/"/g, "") + '"]');
+    if (!el) return false;
+    try { el.click(); } catch (e) { return false; }
+    return true;
+  };
+
   window.__sbTrackInfo = function (v) {
     var a = [], t = [], j = jw(), h, i;
+    var alt = siteStreams() || domAudio();
     if (j) {
       var at = j.getAudioTracks() || [], ca = j.getCurrentAudioTrack();
       for (i = 0; i < at.length; i++)
@@ -344,7 +478,13 @@
       }
       if (list.length) t = [{ id: "off", label: "Off", selected: !any }].concat(list);
     }
-    return { audio: a, text: t };
+    var res = { audio: a, text: t };
+    if (alt) {
+      res.alt = alt.map(function (s, k) {
+        return { id: "alt:" + k, label: s.label, url: s.url, type: s.type, dom: s.dom || null, selected: !!s.selected };
+      });
+    }
+    return res;
   };
   window.__sbSelectTrack = function (v, kind, id) {
     var p = String(id).split(":"), n = +p[1], j = jw(), h, i;

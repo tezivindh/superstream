@@ -71,7 +71,9 @@ final class ExoController {
     private boolean everReady;
     private boolean autoSubsTried;
     private String mainUrl, mainMime;            // the stream (subtitles are added to its MediaItem)
-    private OkHttpDataSource.Factory httpFactory;
+    private androidx.media3.datasource.DataSource.Factory httpFactory;
+    // multi-audio MPEG-TS streams: languages found in the segments + the chosen one
+    private final TsAudioSwapDataSource.State tsAudio = new TsAudioSwapDataSource.State();
     private int subCount;
     private Context ctx;
     // subtitles copied out of the site's player: [uri, label, lang]
@@ -104,7 +106,9 @@ final class ExoController {
         mainUrl = url;
         mainMime = "dash".equals(kind) ? MimeTypes.APPLICATION_MPD
                 : "file".equals(kind) ? null : MimeTypes.APPLICATION_M3U8;
-        httpFactory = http;
+        // segments pass through the audio-language swapper (see TsAudioSwapDataSource)
+        httpFactory = new TsAudioSwapDataSource.Factory(http, tsAudio);
+        tsAudio.onDiscovered = () -> ui.post(() -> { if (!released) listener.onTracks(trackInfo()); });
         player.setMediaSource(withSubs(subs), (long) (Math.max(0, startAt) * 1000));
         player.setPlayWhenReady(true);
 
@@ -154,6 +158,11 @@ final class ExoController {
         String q = m.optString("defaultQuality", "auto");
         p.setMaxVideoSize(Integer.MAX_VALUE, "saver".equals(q) ? 480 : Integer.MAX_VALUE);
         p.setForceHighestSupportedBitrate("best".equals(q));
+        setFill(m.optBoolean("videoFill", false));
+        // preferred audio language (Settings → Playback); "" = the stream's default
+        String al = TsAudioSwapDataSource.toIso2(m.optString("audioLang", ""));
+        tsAudio.preferred = al.isEmpty() ? null : al;
+        p.setPreferredAudioLanguage(al.isEmpty() ? null : al);
         player.setTrackSelectionParameters(p.build());
         // subtitle look
         SubtitleView sv = view.getSubtitleView();
@@ -378,6 +387,16 @@ final class ExoController {
         JSONArray textWithOff = new JSONArray();
         put(textWithOff, item("off", "Off", !anyText, true));
         for (int i = 0; i < text.length(); i++) put(textWithOff, text.opt(i));
+        // one stream carrying several languages: list those instead of ExoPlayer's single track
+        List<TsAudioSwapDataSource.State.Stream> ts = tsAudio.audio;
+        if (ts.size() >= 2) {
+            audio = new JSONArray();
+            int playing = tsAudio.playingPid();
+            for (int i = 0; i < ts.size(); i++) {
+                TsAudioSwapDataSource.State.Stream s = ts.get(i);
+                put(audio, item("ts:" + s.pid, TsAudioSwapDataSource.displayName(s.lang, i), s.pid == playing, true));
+            }
+        }
         try {
             out.put("quality", quality);
             out.put("audio", audio);
@@ -389,6 +408,10 @@ final class ExoController {
 
     void selectTrack(String kind, String id) {
         if (released) return;
+        if ("audio".equals(kind) && id.startsWith("ts:")) {
+            switchTsAudio(Integer.parseInt(id.substring(3)));
+            return;
+        }
         androidx.media3.common.TrackSelectionParameters.Builder p = player.getTrackSelectionParameters().buildUpon();
         int type = "quality".equals(kind) ? C.TRACK_TYPE_VIDEO
                 : "audio".equals(kind) ? C.TRACK_TYPE_AUDIO : C.TRACK_TYPE_TEXT;
@@ -408,6 +431,37 @@ final class ExoController {
             }
         }
         player.setTrackSelectionParameters(p.build());
+    }
+
+    /**
+     * Another language of a multi-audio TS stream: change the swapped PID and
+     * reload at the same position, so buffered audio in the old language is
+     * dropped; the chosen subtitle is picked again once tracks reappear.
+     */
+    private void switchTsAudio(int pid) {
+        if (pid == tsAudio.playingPid()) return;
+        tsAudio.userChose = true;
+        tsAudio.target = pid == tsAudio.slotPid ? -1 : pid;
+        pendingTextLabel = selectedTextLabel();
+        long pos = player.getCurrentPosition();
+        player.setMediaSource(withSubs(lastSubs), pos);
+        player.prepare();
+        listener.onTracks(trackInfo());
+    }
+
+    /** Fill the screen (crop the edges, like Netflix's zoom) or fit the whole picture. */
+    void setFill(boolean fill) {
+        view.setResizeMode(fill ? AspectRatioFrameLayout.RESIZE_MODE_ZOOM : AspectRatioFrameLayout.RESIZE_MODE_FIT);
+    }
+
+    private String selectedTextLabel() {
+        for (Tracks.Group grp : player.getCurrentTracks().getGroups()) {
+            if (grp.getType() != C.TRACK_TYPE_TEXT) continue;
+            for (int t = 0; t < grp.length; t++) {
+                if (grp.isTrackSelected(t)) return grp.getTrackFormat(t).label;
+            }
+        }
+        return null;
     }
 
     // ── progress ─────────────────────────────────────────────────────────────

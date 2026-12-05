@@ -14,6 +14,7 @@ import android.os.Looper;
 import android.text.TextUtils;
 import android.graphics.drawable.StateListDrawable;
 import android.view.GestureDetector;
+import android.view.ScaleGestureDetector;
 import android.view.KeyEvent;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -52,6 +53,8 @@ final class PlayerOverlay extends FrameLayout {
         void selectTrack(String kind, String id);
         /** true = show the site's own player (embed takeover off). */
         void sitePlayer(boolean on);
+        /** Fill the screen (crop) or fit the whole picture; remembered by the app. */
+        void setFill(boolean fill);
     }
 
     private static final int RED = 0xFFE50914;
@@ -119,6 +122,9 @@ final class PlayerOverlay extends FrameLayout {
     private final GestureDetector gestures;
     private int dragMode; // 0 none, 1 brightness, 2 volume, 3 scrub
     private float dragStartX, dragStartY, dragStartValue;
+    // pinch out = fill the screen, pinch in = fit (like Netflix)
+    private ScaleGestureDetector scaler;
+    private float pinch = 1f;
 
     PlayerOverlay(Activity a, Host host, boolean tv) {
         super(a);
@@ -379,6 +385,18 @@ final class PlayerOverlay extends FrameLayout {
         tp.setMargins(dp(24), dp(72), dp(24), 0);
         addView(toastView, tp);
 
+        if (!tv) {
+            scaler = new ScaleGestureDetector(a, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                @Override public boolean onScaleBegin(ScaleGestureDetector d) { pinch = 1f; return true; }
+                @Override public boolean onScale(ScaleGestureDetector d) { pinch *= d.getScaleFactor(); return true; }
+                @Override public void onScaleEnd(ScaleGestureDetector d) {
+                    boolean fill = meta.optBoolean("videoFill", false);
+                    if (pinch > 1.08f && !fill) applyFill(true);
+                    else if (pinch < 0.92f && fill) applyFill(false);
+                }
+            });
+            scaler.setQuickScaleEnabled(false); // double-tap is ±10 s, not zoom
+        }
         gestures = new GestureDetector(a, new GestureDetector.SimpleOnGestureListener() {
             @Override public boolean onDown(MotionEvent e) { return true; }
             @Override public boolean onSingleTapConfirmed(MotionEvent e) {
@@ -598,6 +616,14 @@ final class PlayerOverlay extends FrameLayout {
     @Override
     public boolean onTouchEvent(MotionEvent e) {
         if (!active || siteMode || inPip) return false; // fall through to the embed
+        if (scaler != null && !locked) {
+            scaler.onTouchEvent(e);
+            if (scaler.isInProgress() || e.getPointerCount() > 1) {
+                dragMode = 0;
+                scrubTarget = -1;
+                return true;
+            }
+        }
         gestures.onTouchEvent(e);
         if (locked) return true;
         switch (e.getActionMasked()) {
@@ -670,6 +696,12 @@ final class PlayerOverlay extends FrameLayout {
         hint.setVisibility(VISIBLE);
         ui.removeCallbacks(hideSeekHints);
         ui.postDelayed(hideSeekHints, 800);
+    }
+
+    private void applyFill(boolean fill) {
+        put(meta, "videoFill", fill);
+        host.setFill(fill);
+        toast(fill ? "Zoomed to fill the screen" : "Fit to screen");
     }
 
     private void setLocked(boolean l) {
@@ -779,11 +811,12 @@ final class PlayerOverlay extends FrameLayout {
     /** Native player track info changed (or went away when back on the embed). */
     void onTracks(JSONObject t) {
         boolean has = t != null;
-        btnQuality.setVisibility(has && t.optJSONArray("quality") != null
-                && t.optJSONArray("quality").length() > 2 ? VISIBLE : GONE);
+        // always shown while the built-in player plays: says what you get, even with one resolution
+        btnQuality.setVisibility(has && t.optJSONArray("quality") != null ? VISIBLE : GONE);
         JSONArray au = has ? t.optJSONArray("audio") : null, tx = has ? t.optJSONArray("text") : null;
         int h = has ? t.optInt("maxHeight") : 0;
-        ((TextView) btnQuality.getChildAt(1)).setText(h >= 2000 ? "Quality · 4K" : h >= 1400 ? "Quality · 2K" : "Quality");
+        ((TextView) btnQuality.getChildAt(1)).setText(h >= 2000 ? "Quality · 4K" : h >= 1400 ? "Quality · 2K"
+                : h >= 1000 ? "Quality · 1080p" : h > 0 ? "Quality · " + h + "p" : "Quality");
     }
 
     // ── panels (episodes / server / speed / tracks) ─────────────────────────

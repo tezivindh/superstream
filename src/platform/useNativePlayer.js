@@ -6,7 +6,7 @@
 //
 // On desktop every export here is a no-op / plain webview call.
 import { useEffect, useRef } from "react";
-import { isAndroid } from "./index";
+import { isAndroid, isTV } from "./index";
 import { StreamPlayer, onPlayerEvent } from "./nativePlayer";
 import { storage } from "../utils/storage";
 
@@ -94,6 +94,10 @@ export function useNativePlayerControls({
     subBackground: storage.get("subBackground") ?? true,
     subAuto: !!storage.get("subAuto"),
     subLang: storage.get("subtitleLang") || (navigator.language || "en").slice(0, 2),
+    // preferred dub when a stream carries several audio languages ("" = stream default)
+    audioLang: storage.get("audioLang") || "",
+    // fill the screen like Netflix (phones); TVs are 16:9, fit there
+    videoFill: storage.get("videoFill") ?? !isTV(),
     ...meta,
     sources: (() => {
       const b = serverBadges((meta?.sources || []).map((s) => s.id));
@@ -108,7 +112,16 @@ export function useNativePlayerControls({
 
   useEffect(() => {
     if (!isAndroid) return;
+    // A server whose address can't be built (e.g. it needs an IMDb ID that
+    // didn't resolve) never opens, so the native watchdog never runs: if the
+    // new page hasn't started loading 15 s after a switch, move on.
+    let switchTimer = null;
+    const clearSwitch = () => {
+      clearTimeout(switchTimer);
+      switchTimer = null;
+    };
     const tryNextServer = (byUser) => {
+      clearSwitch();
       const { currentSource: cur, sources: list = [] } = cb.current;
       tried.current.add(cur);
       const label = (id) => list.find((s) => s.id === id)?.label || id;
@@ -134,11 +147,18 @@ export function useNativePlayerControls({
       }).catch(() => {});
       // Temporary switch: the user's preferred server stays the default.
       cb.current.onPickSource?.(next.id, { persist: false });
+      switchTimer = setTimeout(() => tryNextServer(false), 15000);
     };
     const wrong = () => tryNextServer(false);
     window.addEventListener("superstream:wrong-video", wrong);
     const offs = [
       () => window.removeEventListener("superstream:wrong-video", wrong),
+      onPlayerEvent("domReady", clearSwitch),
+      // pinch in the player: remember fill / fit (Settings → Playback → Video size)
+      onPlayerEvent("videoFill", (d) => storage.set("videoFill", !!d?.fill)),
+      onPlayerEvent("loadFinished", clearSwitch),
+      onPlayerEvent("closed", clearSwitch),
+      clearSwitch,
       onPlayerEvent("next", () => cb.current.onNext?.()),
       onPlayerEvent("pickSource", (d) => {
         tried.current = new Set();

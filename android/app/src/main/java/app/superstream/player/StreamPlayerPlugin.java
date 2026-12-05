@@ -97,6 +97,10 @@ public class StreamPlayerPlugin extends Plugin {
     private String streamKind = "hls";   // hls | dash | file
     private String backdropUrl;          // loaded into the cover
     private volatile JSONObject embedTracks; // audio/subtitle tracks of the embed's own player
+    private volatile boolean altAutoDone;    // preferred dub already applied (or the user picked one)
+    private volatile String pendingAlt;      // dub asked for via the site's own menu, waiting for its file
+    private volatile String currentAltLabel; // dub playing after a switch (menu-only sites)
+    private boolean fillSent;                // fill/fit sent to the site's video frame
     // subtitle files the embed loaded: handed to ExoPlayer as extra tracks
     private final List<String> subUrls = Collections.synchronizedList(new ArrayList<>());
 
@@ -235,6 +239,10 @@ public class StreamPlayerPlugin extends Plugin {
                 streamKind = "hls";
                 embedDuration = 0;
                 embedTracks = null;
+                altAutoDone = false;
+                fillSent = false;
+                pendingAlt = null;
+                currentAltLabel = null;
                 subUrls.clear();
                 exoTried = false;
                 streamInfoSent = false;
@@ -292,9 +300,11 @@ public class StreamPlayerPlugin extends Plugin {
     public void setMeta(PluginCall call) {
         JSObject m = call.getData();
         getActivity().runOnUiThread(() -> {
+            boolean fillChanged = m.optBoolean("videoFill", false) != meta.optBoolean("videoFill", false);
             meta = m;
             if (overlay != null) overlay.setMeta(m);
             if (exo != null) exo.applyPrefs(m);
+            if (fillChanged) applyFill();
             loadBackdrop(m.optString("backdrop", ""));
             call.resolve();
         });
@@ -407,8 +417,13 @@ public class StreamPlayerPlugin extends Plugin {
                 @Override public void event(String name, JSONObject data) {
                     notifyListeners(name, toJS(data));
                 }
-                @Override public JSONObject tracks() { return exo != null ? nativeTracks() : embedTracks; }
+                @Override public JSONObject tracks() { return withAltStreams(exo != null ? nativeTracks() : embedTracks); }
                 @Override public void selectTrack(String kind, String id) {
+                    if ("audio".equals(kind) && id.startsWith("alt:")) {
+                        altAutoDone = true; // a manual pick wins over the preferred language
+                        switchToAlt(id);
+                        return;
+                    }
                     if (exo != null && id.startsWith("embed:")) {
                         // the site's subtitle: ask it to load the lines, then add them natively
                         JSONObject c = cmd("fetchSub");
@@ -427,6 +442,13 @@ public class StreamPlayerPlugin extends Plugin {
                     sendToFrame(c);
                 }
                 @Override public void sitePlayer(boolean on) { setSitePlayer(on); }
+                @Override public void setFill(boolean fill) {
+                    put(meta, "videoFill", fill);
+                    applyFill();
+                    JSObject ev = new JSObject();
+                    ev.put("fill", fill);
+                    notifyListeners("videoFill", ev); // the app remembers it
+                }
             }, isTv(activity));
             overlay.setMeta(meta);
             backdropUrl = null;
@@ -640,7 +662,18 @@ public class StreamPlayerPlugin extends Plugin {
             }
             if (!"progress".equals(type)) return;
             JSONObject tr0 = o.optJSONObject("tracks");
-            if (tr0 != null) embedTracks = tr0; // keep the site's list while ExoPlayer plays too
+            if (tr0 != null) {
+                embedTracks = tr0; // keep the site's list while ExoPlayer plays too
+                if (!altAutoDone && tr0.optJSONArray("alt") != null) main.post(this::maybePreferredAlt);
+            }
+            // the site loaded another dub's file after we pressed its menu button
+            String pendingLabel = pendingAlt;
+            String newSrc = o.optString("src", "");
+            if (pendingLabel != null && newSrc.startsWith("http")
+                    && !stripQuery(newSrc).equals(stripQuery(streamUrl))) {
+                pendingAlt = null;
+                main.post(() -> playAltUrl(newSrc, "", pendingLabel));
+            }
             double duration = o.optDouble("duration", 0);
             if (!(duration > 0) || Double.isInfinite(duration)) return;
             boolean paused = o.optBoolean("paused", false);
@@ -710,6 +743,11 @@ public class StreamPlayerPlugin extends Plugin {
         // Screen may sleep while paused, like any video app.
         if (container != null) container.setKeepScreenOn(!paused);
         if (overlay != null) overlay.onProgress(ct, dur, paused, buffered);
+        // the site's video frame is known once it reports: tell it fill / fit once
+        if (!fillSent && exo == null && dur >= 90) {
+            fillSent = true;
+            applyFill();
+        }
         // Players reset playbackRate on quality/source switches: re-apply.
         if (Math.abs(rate - wantedRate) > 0.01 && !paused) {
             JSONObject c = cmd("rate");
@@ -774,6 +812,144 @@ public class StreamPlayerPlugin extends Plugin {
             }
         } catch (Exception ignored) {}
         return t;
+    }
+
+    /**
+     * One file per dub, listed by the site's own API (see siteStreams in
+     * embed-takeover.js): offer them as the audio choices.
+     */
+    private JSONObject withAltStreams(JSONObject t) {
+        JSONObject et = embedTracks;
+        JSONArray alt = et == null ? null : et.optJSONArray("alt");
+        if (alt == null || alt.length() < 2) return t;
+        // languages already inside the playing stream (TsAudioSwapDataSource): switch without reloading
+        JSONArray cur0 = t == null ? null : t.optJSONArray("audio");
+        if (cur0 != null && cur0.length() > 1 && cur0.optJSONObject(0) != null
+                && cur0.optJSONObject(0).optString("id").startsWith("ts:")) return t;
+        try {
+            JSONObject out = t == null ? new JSONObject() : new JSONObject(t.toString());
+            JSONArray audio = new JSONArray();
+            String cur = stripQuery(streamUrl);
+            for (int i = 0; i < alt.length(); i++) {
+                JSONObject a = alt.optJSONObject(i);
+                if (a == null) continue;
+                JSONObject x = new JSONObject();
+                x.put("id", a.optString("id"));
+                x.put("label", a.optString("label"));
+                String au = a.optString("url");
+                x.put("selected", au.isEmpty()
+                        ? (currentAltLabel != null ? currentAltLabel.equals(a.optString("label")) : a.optBoolean("selected"))
+                        : cur != null && cur.equals(stripQuery(au)));
+                x.put("playable", true);
+                audio.put(x);
+            }
+            out.put("audio", audio);
+            return out;
+        } catch (Exception e) {
+            return t;
+        }
+    }
+
+    /** Site lists one file per dub: start in the preferred language (Settings) once. */
+    private void maybePreferredAlt() {
+        if (altAutoDone || exo == null) return;
+        JSONObject et = embedTracks;
+        JSONArray alt = et == null ? null : et.optJSONArray("alt");
+        if (alt == null || alt.length() < 2) return;
+        altAutoDone = true;
+        String code = meta.optString("audioLang", "");
+        if (code.isEmpty()) return;
+        String name = new java.util.Locale(code).getDisplayLanguage(java.util.Locale.ENGLISH);
+        for (int i = 0; i < alt.length(); i++) {
+            JSONObject a = alt.optJSONObject(i);
+            if (a != null && name.equalsIgnoreCase(a.optString("label"))) {
+                switchToAlt(a.optString("id")); // no-op when it already plays
+                return;
+            }
+        }
+    }
+
+    /** Fill (crop) or fit, for ExoPlayer and for the site's own video. */
+    private void applyFill() {
+        boolean fill = meta.optBoolean("videoFill", false);
+        if (exo != null) exo.setFill(fill);
+        JSONObject c = cmd("fill");
+        put(c, "on", fill);
+        sendToFrame(c);
+    }
+
+    private static String stripQuery(String u) {
+        if (u == null) return null;
+        int q = u.indexOf('?');
+        return q < 0 ? u : u.substring(0, q);
+    }
+
+    /** Play another dub's file natively, from the same position. */
+    private void switchToAlt(String id) {
+        JSONObject et = embedTracks;
+        JSONArray alt = et == null ? null : et.optJSONArray("alt");
+        if (alt == null || webView == null) return;
+        JSONObject a = null;
+        for (int i = 0; i < alt.length(); i++) {
+            JSONObject x = alt.optJSONObject(i);
+            if (x != null && id.equals(x.optString("id"))) a = x;
+        }
+        if (a == null) return;
+        String label = a.optString("label");
+        String url = a.optString("url");
+        if (url.isEmpty()) {
+            // only the site's own menu knows this dub: press its button, then play
+            // the file it loads (caught in onFrameMessage / shouldInterceptRequest)
+            String dom = a.optString("dom", "");
+            if (dom.isEmpty() || label.equals(currentAltLabel)) return;
+            pendingAlt = label;
+            if (overlay != null) overlay.showCover("Switching to " + label + "…");
+            JSONObject c = cmd("altClick");
+            put(c, "dom", dom);
+            sendToFrame(c);
+            main.removeCallbacks(altTimeout);
+            main.postDelayed(altTimeout, 15000);
+            return;
+        }
+        if (stripQuery(url).equals(stripQuery(streamUrl))) return;
+        playAltUrl(url, a.optString("type"), label);
+    }
+
+    /** The site's dub button didn't lead to a new file in time. */
+    private final Runnable altTimeout = () -> {
+        if (pendingAlt == null) return;
+        pendingAlt = null;
+        if (overlay != null) {
+            overlay.hideCover();
+            overlay.toast("Couldn't switch the audio language on this server");
+        }
+    };
+
+    /** Play another dub's file natively, from the same position. */
+    private void playAltUrl(String url, String type0, String label) {
+        if (webView == null) return;
+        main.removeCallbacks(altTimeout);
+        pendingAlt = null;
+        currentAltLabel = label;
+        String type = type0 == null ? "" : type0.toLowerCase(java.util.Locale.ROOT);
+        String lower = url.toLowerCase(java.util.Locale.ROOT);
+        String kind = type.contains("hls") || lower.contains(".m3u8") ? "hls"
+                : type.contains("dash") || lower.contains(".mpd") ? "dash" : "file";
+        if (overlay != null) overlay.showCover("Switching to " + label + "…");
+        if (streamHeaders == null) {
+            Map<String, String> h = new HashMap<>();
+            String cookie = CookieManager.getInstance().getCookie(url);
+            if (cookie != null) h.put("Cookie", cookie);
+            if (openUserAgent != null) h.put("User-Agent", openUserAgent);
+            if (webView.getUrl() != null) h.put("Referer", webView.getUrl());
+            streamHeaders = h;
+        }
+        stopNative(false);
+        streamUrl = url;
+        streamKind = kind;
+        embedDuration = 0; // another file: don't compare with the old duration
+        exoTried = false;
+        maybeStartNative(); // starts at lastProgress (the current position)
     }
 
     /** Lines of a subtitle track the site loaded for us: file → ExoPlayer. */
@@ -937,6 +1113,12 @@ public class StreamPlayerPlugin extends Plugin {
                     JSObject ev = new JSObject();
                     ev.put("url", url);
                     notifyListeners(isM3u8 ? "m3u8" : "subtitle", ev);
+                }
+                // A dub switched via the site's menu loads a new playlist: play that one.
+                String pendingLabel = pendingAlt;
+                if (isM3u8 && pendingLabel != null && !url.equals(streamUrl)) {
+                    pendingAlt = null;
+                    main.post(() -> playAltUrl(url, isMpd ? "dash" : "hls", pendingLabel));
                 }
                 // First playlist = master playlist: remember how to fetch it.
                 if (isM3u8 && streamUrl == null && !exoTried) {

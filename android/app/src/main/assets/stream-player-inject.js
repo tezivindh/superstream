@@ -274,6 +274,13 @@
         case "rate":
           v.playbackRate = +c.r || 1;
           break;
+        case "altClick": // press the site's own audio-language button
+          if (window.__sbClickAudio) window.__sbClickAudio(c.dom);
+          break;
+        case "fill": // fill the screen (crop) vs fit (letterbox), see embed-takeover.js
+          if (c.on) document.documentElement.setAttribute("data-sb-fill", "");
+          else document.documentElement.removeAttribute("data-sb-fill");
+          break;
         case "fetchSub":
           fetchSub(v, String(c.id || ""));
           break;

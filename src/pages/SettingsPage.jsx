@@ -4799,12 +4799,47 @@ const useStored = (key, fallback) => {
   ];
 };
 
+// ISO 639-1 codes; the player matches them against the stream's language tags.
+const AUDIO_LANG_OPTIONS = [
+  { value: "", label: "Stream default" },
+  ...[
+    ["hi", "Hindi"], ["ta", "Tamil"], ["te", "Telugu"], ["ml", "Malayalam"], ["kn", "Kannada"],
+    ["bn", "Bengali"], ["mr", "Marathi"], ["en", "English"], ["ja", "Japanese"], ["ko", "Korean"],
+    ["zh", "Chinese"], ["es", "Spanish"], ["fr", "French"], ["de", "German"], ["it", "Italian"],
+    ["pt", "Portuguese"], ["ru", "Russian"], ["ar", "Arabic"], ["tr", "Turkish"],
+  ].map(([value, label]) => ({ value, label })),
+];
+
 // ── Playback extras: default quality + trailer previews ─────────────────────
 function PlaybackExtras() {
   const [quality, setQuality] = useStored("defaultQuality", "auto");
   const [trailers, setTrailers] = useStored("trailerPreview", isAndroid && !isTV() ? "wifi" : "on");
+  const [audioLang, setAudioLang] = useStored("audioLang", "");
+  const [fill, setFill] = useStored("videoFill", !isTV());
   return (
     <>
+      {isAndroid && (
+        <ChoiceRow
+          title="Video size"
+          description="Fill crops the edges so the movie covers the whole screen, like Netflix. Pinch the picture while watching to switch."
+          value={fill ? "fill" : "fit"}
+          onChange={(v) => setFill(v === "fill")}
+          options={[
+            { value: "fill", label: "Fill screen" },
+            { value: "fit", label: "Fit", hint: "Whole picture, black bars" },
+          ]}
+        />
+      )}
+      {isAndroid && (
+        <div className="ss-block">
+          <div className="settings-section-title">Preferred audio language</div>
+          <p className="ss-desc">
+            When a movie or show has several dubbed languages, the built-in player starts in
+            this one. You can still switch in Audio &amp; Subtitles.
+          </p>
+          <SettingsSelect value={audioLang} onChange={setAudioLang} options={AUDIO_LANG_OPTIONS} />
+        </div>
+      )}
       {isAndroid && (
         <ChoiceRow
           title="Default quality"
