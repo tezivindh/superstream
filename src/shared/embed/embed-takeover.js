@@ -408,6 +408,121 @@
     return altStreams;
   }
 
+  // ── Several languages inside one MPEG-TS stream (site's own web player) ──
+  // Web players (hls.js) only play the first audio PID of each segment. Like
+  // TsAudioSwapDataSource on Android: read the PMT once, then swap the PID
+  // bytes of the chosen language into that first slot as segments arrive.
+  var ts = { audio: null, slot: -1, target: -1 };
+  function tsParse(u) {
+    var pmt = -1;
+    for (var p = 0; p + 188 <= u.length && p < 188 * 400; p += 188) {
+      if (u[p] !== 0x47) return;
+      if (!(u[p + 1] & 0x40)) continue;
+      var pid = ((u[p + 1] & 0x1f) << 8) | u[p + 2];
+      if (pid !== 0 && pid !== pmt) continue;
+      var afc = (u[p + 3] >> 4) & 3, s = p + 4;
+      if (!(afc & 1)) continue;
+      if (afc & 2) s += 1 + u[p + 4];
+      s += 1 + u[s];
+      var end = Math.min(s + 3 + (((u[s + 1] & 0x0f) << 8) | u[s + 2]) - 4, p + 188);
+      if (pid === 0) {
+        for (var i = s + 8; i + 4 <= end; i += 4) {
+          if ((u[i] << 8 | u[i + 1]) !== 0) { pmt = ((u[i + 2] & 0x1f) << 8) | u[i + 3]; break; }
+        }
+        continue;
+      }
+      var list = [];
+      for (var j = s + 12 + (((u[s + 10] & 0x0f) << 8) | u[s + 11]); j + 5 <= end;) {
+        var type = u[j], epid = ((u[j + 1] & 0x1f) << 8) | u[j + 2], esLen = ((u[j + 3] & 0x0f) << 8) | u[j + 4], lang = "";
+        for (var d = j + 5; d + 2 <= Math.min(j + 5 + esLen, end); d += 2 + u[d + 1]) {
+          if (u[d] === 0x0a && d + 5 <= end) lang = String.fromCharCode(u[d + 2], u[d + 3], u[d + 4]);
+        }
+        if ([0x03, 0x04, 0x0f, 0x11, 0x81, 0x87].indexOf(type) >= 0) list.push({ pid: epid, type: type, lang: lang });
+        j += 5 + esLen;
+      }
+      list.sort(function (a, b) { return a.pid - b.pid; });
+      var same = list.filter(function (x) { return list.length && x.type === list[0].type && (x.pid >> 8) === (list[0].pid >> 8); });
+      if (same.length >= 2) { ts.audio = same; ts.slot = same[0].pid; }
+      return;
+    }
+  }
+  function tsSwap(u) {
+    var t = ts.target, a = ts.slot;
+    if (t <= 0 || a <= 0 || t === a) return;
+    for (var p = 0; p + 188 <= u.length; p += 188) {
+      if (u[p] !== 0x47) return;
+      if ((u[p + 1] & 0x1f) !== (a >> 8)) continue;
+      if (u[p + 2] === (a & 0xff)) u[p + 2] = t & 0xff;
+      else if (u[p + 2] === (t & 0xff)) u[p + 2] = a & 0xff;
+    }
+  }
+  function tsHandle(buf) {
+    try {
+      if (!(buf instanceof ArrayBuffer) || buf.byteLength < 376) return;
+      var u = new Uint8Array(buf);
+      if (u[0] !== 0x47 || u[188] !== 0x47) return;
+      if (!ts.audio) tsParse(u);
+      tsSwap(u);
+    } catch (e) {}
+  }
+  try {
+    var rd = Object.getOwnPropertyDescriptor(XMLHttpRequest.prototype, "response");
+    if (rd && rd.get && !rd.get.__sb) {
+      var rget = function () {
+        var r = rd.get.call(this);
+        if (r instanceof ArrayBuffer && this.__sbTs !== r) { this.__sbTs = r; tsHandle(r); }
+        return r;
+      };
+      rget.__sb = 1;
+      Object.defineProperty(XMLHttpRequest.prototype, "response", { get: rget, configurable: true });
+    }
+    var ab = Response.prototype.arrayBuffer;
+    if (ab && !ab.__sb) {
+      var rab = function () {
+        return ab.call(this).then(function (b) { tsHandle(b); return b; });
+      };
+      rab.__sb = 1;
+      Response.prototype.arrayBuffer = rab;
+    }
+  } catch (e) {}
+  // hls.js instances often live in a closure: catch one through its own event
+  // method (called all the time, looked up on the prototype).
+  var hlsSeen = [];
+  function hookHls() {
+    try {
+      var H = window.Hls;
+      if (!H || !H.prototype || !H.prototype.trigger || H.prototype.trigger.__sb) return;
+      var tr = H.prototype.trigger;
+      var htr = function () {
+        if (hlsSeen.indexOf(this) < 0) hlsSeen.push(this);
+        return tr.apply(this, arguments);
+      };
+      htr.__sb = 1;
+      H.prototype.trigger = htr;
+    } catch (e) {}
+  }
+  hookHls();
+  setTimeout(hookHls, 1500); // page scripts may define Hls after us (Android injects first)
+  function hlsFor(v) {
+    for (var i = 0; i < hlsSeen.length; i++) if (hlsSeen[i].media === v) return hlsSeen[i];
+    return findHls(v);
+  }
+  /**
+   * Switch the language. hls.js reloads from the current position on an
+   * immediate level switch (it flushes and refetches), so new segments arrive
+   * in the new language. Without a reachable hls.js, nothing is dropped: the
+   * change starts after what is already buffered (never stall playback).
+   */
+  function tsSelect(v, pid) {
+    ts.target = pid === ts.slot ? -1 : pid;
+    var h = hlsFor(v);
+    if (!h) return;
+    try {
+      var lvl = h.currentLevel >= 0 ? h.currentLevel : Math.max(0, h.loadLevel);
+      h.currentLevel = lvl; // immediate switch: flush + reload here
+    } catch (e) {}
+  }
+
   // The site's own audio menu (buttons with data-audio="N" named by language):
   // the app presses one and plays the file the site then loads.
   function domAudio() {
@@ -496,6 +611,13 @@
       t.push({ id: "off", label: "Off", selected: !v.__sbSubId });
       for (i = 0; i < sj.length; i++) t.push({ id: "sj:" + i, label: sj[i].label, selected: v.__sbSubId === sj[i].label });
     }
+    if (!a.length && ts.audio) {
+      var playing = ts.target > 0 ? ts.target : ts.slot;
+      for (i = 0; i < ts.audio.length; i++) {
+        var st = ts.audio[i];
+        a.push({ id: "ts:" + st.pid, label: langName(st.lang) || "Audio " + (i + 1), selected: st.pid === playing });
+      }
+    }
     if (!t.length && v.textTracks) {
       var any = false, list = [];
       for (i = 0; i < v.textTracks.length; i++) {
@@ -521,6 +643,7 @@
     var p = String(id).split(":"), n = +p[1], j = jw(), h, i;
     // the site's own dub button (data-audio="…"): the site's player switches language
     if (p[0] === "dom") { window.__sbClickAudio(String(id).slice(4)); return; }
+    if (p[0] === "ts") { tsSelect(v, n); return; }
     if (p[0] === "jw" && j) j.setCurrentAudioTrack(n);
     else if (p[0] === "jwc" && j) j.setCurrentCaptions(n);
     else if (p[0] === "hls" && (h = findHls(v))) h.audioTrack = n;
