@@ -902,6 +902,14 @@ public class StreamPlayerPlugin extends Plugin {
             // the file it loads (caught in onFrameMessage / shouldInterceptRequest)
             String dom = a.optString("dom", "");
             if (dom.isEmpty() || label.equals(currentAltLabel)) return;
+            if (exo == null) {
+                // the site's own player is playing: it switches the language itself
+                currentAltLabel = label;
+                JSONObject c = cmd("altClick");
+                put(c, "dom", dom);
+                sendToFrame(c);
+                return;
+            }
             pendingAlt = label;
             if (overlay != null) overlay.showCover("Switching to " + label + "…");
             JSONObject c = cmd("altClick");

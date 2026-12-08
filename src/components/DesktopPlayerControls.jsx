@@ -530,7 +530,11 @@ export default function DesktopPlayerControls({
                   <IcSubs />
                 </button>
                 {menu === "subs" && (() => {
-                  const audio = st?.av?.audio || [];
+                  // the site's own dub menu when the stream itself has one language
+                  const siteDubs = (st?.av?.alt || [])
+                    .filter((a) => a.dom != null)
+                    .map((a) => ({ id: "dom:" + a.dom, label: a.label, selected: !!a.selected }));
+                  const audio = st?.av?.audio?.length ? st.av.audio : siteDubs;
                   const text = st?.av?.text?.length
                     ? st.av.text
                     : st?.tracks?.length

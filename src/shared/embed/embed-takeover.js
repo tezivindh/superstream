@@ -430,10 +430,41 @@
     }
     return out.length >= 2 ? out : null;
   }
+  function longestVideo() {
+    var vids = document.getElementsByTagName("video"), best = null;
+    for (var i = 0; i < vids.length; i++) {
+      if (!best || (vids[i].duration || 0) > (best.duration || 0)) best = vids[i];
+    }
+    return best;
+  }
   window.__sbClickAudio = function (dom) {
     var el = document.querySelector('[data-audio="' + String(dom).replace(/"/g, "") + '"]');
     if (!el) return false;
+    // the site restarts the new dub's file from 0:00: come back to where we were
+    var v0 = longestVideo(), at = v0 ? v0.currentTime : 0, oldSrc = v0 ? v0.currentSrc : "";
+    var wasPlaying = !!v0 && !v0.paused && !window.__sbNativeOn;
     try { el.click(); } catch (e) { return false; }
+    // Some sites swap the file but leave the element stuck (readyState 0) and
+    // paused at 0:00: reload it, return to the same time, keep playing.
+    var tries = 0, kicked = false;
+    (function back() {
+      var v = longestVideo();
+      if (v && v.currentSrc && v.currentSrc !== oldSrc) {
+        if (v.readyState === 0 && !kicked && tries > 6) {
+          kicked = true;
+          try { v.load(); } catch (e) {}
+        }
+        if (at > 5 && Math.abs(v.currentTime - at) > 5) {
+          try { v.currentTime = at; } catch (e) {}
+        }
+        if (wasPlaying && v.paused) {
+          var p = v.play();
+          if (p && p.catch) p.catch(function () {});
+        }
+        if (v.readyState >= 2 && (at <= 5 || Math.abs(v.currentTime - at) <= 5)) return;
+      }
+      if (++tries < 80) setTimeout(back, 500);
+    })();
     return true;
   };
 
@@ -488,6 +519,8 @@
   };
   window.__sbSelectTrack = function (v, kind, id) {
     var p = String(id).split(":"), n = +p[1], j = jw(), h, i;
+    // the site's own dub button (data-audio="…"): the site's player switches language
+    if (p[0] === "dom") { window.__sbClickAudio(String(id).slice(4)); return; }
     if (p[0] === "jw" && j) j.setCurrentAudioTrack(n);
     else if (p[0] === "jwc" && j) j.setCurrentCaptions(n);
     else if (p[0] === "hls" && (h = findHls(v))) h.audioTrack = n;
