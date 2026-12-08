@@ -2,6 +2,14 @@
 
 Movies, shows and anime in one app for **Windows**, **Android** and **Android TV**.
 
+## Features
+
+- Several streaming servers; if one doesn't load, the app moves on to the next.
+- **Quality picker**: choose the resolution or Auto when the server offers several (Vidrift through its official quality API, other servers through their player's own renditions).
+- Audio language and subtitle choice, with a preferred audio language setting (all dubbed languages on Android and Android TV).
+- Profiles, Watch Together (needs a secure `wss://` relay) and full remote control on Android TV.
+- Interface in English, German, Spanish, French, Italian and Chinese.
+
 ## Download
 
 Get the latest version from [Releases](https://github.com/tezivindh/superstream/releases/latest):
