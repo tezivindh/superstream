@@ -76,8 +76,14 @@ export default function App() {
   const [episodeCacheVersion, setEpisodeCacheVersion] = useState(0);
   // "Who's watching?" at launch (2+ profiles) or from the avatar button
   const [profilesOpen, setProfilesOpen] = useState(() => needsPicker());
+  const profilesOpenRef = useRef(profilesOpen);
+  profilesOpenRef.current = profilesOpen;
+  const profilesFromAppRef = useRef(false);
   useEffect(() => {
-    const open = () => setProfilesOpen(true);
+    const open = () => {
+      profilesFromAppRef.current = true; // a profile is already active: Back may close it
+      setProfilesOpen(true);
+    };
     window.addEventListener("superstream:profiles-open", open);
     return () => window.removeEventListener("superstream:profiles-open", open);
   }, []);
@@ -866,6 +872,11 @@ export default function App() {
     onBack: navigateBack,
     canGoBack: () => navDepthRef.current > 0,
     closeTransient: () => {
+      if (profilesOpenRef.current && profilesFromAppRef.current) {
+        profilesFromAppRef.current = false;
+        setProfilesOpen(false);
+        return true;
+      }
       if (showSearchRef.current) {
         setShowSearch(false);
         return true;

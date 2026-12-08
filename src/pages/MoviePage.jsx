@@ -262,8 +262,11 @@ export default function MoviePage({
   const year = (d.release_date || "").slice(0, 4);
   const mediaName = `${title}${year ? " (" + year + ")" : ""}`;
 
+  // read on every render: the saved time changes while the percentage may not
+  // (Resume button and progress bar must show the same time)
+  const savedSecs = storage.get("dlTime_" + progressKey) || 0;
   const { watchedSecs, totalSecs, displayPct, progressLabel } = useMemo(() => {
-    const watchedSecs = storage.get("dlTime_" + progressKey) || 0;
+    const watchedSecs = savedSecs;
     const totalSecs = d?.runtime ? d.runtime * 60 : 0;
     const derivedPct =
       watchedSecs > 0 && totalSecs > 0
@@ -287,7 +290,7 @@ export default function MoviePage({
             ? `${displayPct}%`
             : null;
     return { watchedSecs, totalSecs, displayPct, progressLabel };
-  }, [progressKey, pct, d?.runtime]);
+  }, [savedSecs, pct, d?.runtime]);
 
   // Read threshold from settings (default 20s), stable across renders
   const [watchedThreshold] = useState(

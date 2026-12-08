@@ -802,7 +802,9 @@ public class StreamPlayerPlugin extends Plugin {
             }
             for (int i = 0; i < site.length(); i++) {
                 JSONObject s = site.optJSONObject(i);
-                if (s == null || "off".equals(s.optString("id")) || have.contains(s.optString("label"))) continue;
+                // the site's own "Off" entry (e.g. JW Player's first caption item) is ours already
+                if (s == null || "off".equals(s.optString("id")) || "off".equalsIgnoreCase(s.optString("label").trim())
+                        || have.contains(s.optString("label"))) continue;
                 JSONObject x = new JSONObject();
                 x.put("id", "embed:" + s.optString("id"));
                 x.put("label", s.optString("label"));

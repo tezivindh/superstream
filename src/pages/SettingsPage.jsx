@@ -35,6 +35,7 @@ import {
 import { collectBackupData, restoreBackupData } from "../utils/backup";
 import { formatBytes } from "../utils/storage";
 import { capabilities, MOD_KEY, isAndroid, isTV } from "../platform";
+import { setGamepadFocus } from "../utils/gamepadSpatialNav";
 import { getProfiles, getActiveProfileId, askOnStart, setAskOnStart } from "../utils/profiles";
 import { ProfileAvatar } from "../components/ProfilePicker";
 
@@ -3730,6 +3731,7 @@ export default function SettingsPage({
       {phone && !initialSection && (
         <PhoneSettingsMenu onOpen={(id) => onNavigate?.("settings", { section: id })} />
       )}
+      {isTV() && <TvSectionFocus contentRef={contentRef} section={initialSection} />}
 
       {/* ── Sticky search & navigation bar ── */}
       {!phone && <SettingsTopBar sectionRefs={sectionRefs} contentRef={contentRef} />}
@@ -4704,6 +4706,39 @@ export default function SettingsPage({
   );
 }
 
+// ── TV: a section opened with the remote focuses its first control ──────────
+// (otherwise nothing has focus and the D-pad has nowhere to start from)
+let tvLastSection = null;
+function TvSectionFocus({ contentRef, section }) {
+  useEffect(() => {
+    if (!section) {
+      // Back from a section: put focus on that section's row in the menu.
+      const back = tvLastSection;
+      tvLastSection = null;
+      if (!back) return;
+      const t = setTimeout(() => {
+        const row = document.querySelector(`.nf-settings-row[data-section="${back}"]`);
+        if (row) setGamepadFocus(row);
+      }, 250);
+      return () => clearTimeout(t);
+    }
+    tvLastSection = section;
+    const t = setTimeout(() => {
+      const root = contentRef.current;
+      if (!root) return;
+      const all = [...root.querySelectorAll(
+        'button, [role="button"], [role="switch"], [role="radio"], input, select, a[href]',
+      )].filter((el) => el.offsetParent !== null && !el.disabled);
+      // Text fields would pop the on-screen keyboard; prefer any other control.
+      const isText = (el) => el.tagName === "INPUT" && !/^(checkbox|radio|range|button)$/i.test(el.type);
+      const first = all.find((el) => !isText(el)) || all[0];
+      if (first) setGamepadFocus(first);
+    }, 250);
+    return () => clearTimeout(t);
+  }, [section, contentRef]);
+  return null;
+}
+
 // ── Phone settings menu (Netflix-style list) ─────────────────────────────────
 function PhoneSettingsMenu({ onOpen }) {
   const { t } = useTranslation();
@@ -4716,7 +4751,7 @@ function PhoneSettingsMenu({ onOpen }) {
       <h1 className="nf-page-title">{t("settings.page.title")}</h1>
       <div className="nf-settings-list">
         {SECTION_NAV.map((sec) => (
-          <button key={sec.id} className="nf-settings-row" onClick={() => onOpen(sec.id)}>
+          <button key={sec.id} data-section={sec.id} className="nf-settings-row" onClick={() => onOpen(sec.id)}>
             <span className="nf-settings-row-icon" aria-hidden="true">{sec.icon}</span>
             <span className="nf-settings-row-label">{t(sec.labelKey)}</span>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
@@ -4984,7 +5019,7 @@ function WatchTogetherSettings() {
       ws.onerror = () => finish("✕ Can't reach that server");
       setTimeout(() => finish("✕ No answer (timed out)"), 6000);
     } catch {
-      setStatus("✕ That address isn't valid");
+      setStatus(/^ws:/i.test(server.trim()) && location.protocol === "https:" ? "✕ Use a secure wss:// address" : "✕ That address isn't valid");
     }
   };
   return (

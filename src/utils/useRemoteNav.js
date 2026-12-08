@@ -50,7 +50,15 @@ export function useRemoteNav({ onBack, canGoBack, closeTransient }) {
 
       if (dir) {
         // Inside a text field, left/right move the caret; up/down leave it.
-        if (isTextField(target) && (dir === "left" || dir === "right")) return;
+        // At either end of the text, keep going to the next control (e.g. a
+        // Save button beside the field), or the remote could never reach it.
+        if (isTextField(target) && (dir === "left" || dir === "right")) {
+          const s = target.selectionStart, en = target.selectionEnd;
+          const len = (target.value || "").length;
+          // No caret (number fields, selects): the arrow can't do anything there.
+          const atEdge = s == null || (s === en && (dir === "right" ? en === len : s === 0));
+          if (!atEdge) return;
+        }
         e.preventDefault();
         ensureInitialFocus();
         moveGamepadFocus(dir);

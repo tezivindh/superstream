@@ -104,7 +104,10 @@ export function setGamepadFocus(el, { scroll = true } = {}) {
   if (!currentEl) return;
   currentEl.classList.add(FOCUS_CLASS);
   try {
-    currentEl.focus?.({ preventScroll: true });
+    // TV: focusing a text field pops the on-screen keyboard, which then owns
+    // the D-pad. Only highlight it; OK (confirmGamepadFocus) opens it.
+    if (isTvTextField(currentEl)) document.activeElement?.blur?.();
+    else currentEl.focus?.({ preventScroll: true });
   } catch {}
   if (scroll) {
     // TV rows: keep the focused row in the middle so the rows above and
@@ -130,15 +133,35 @@ export function clearGamepadFocus() {
 export function confirmGamepadFocus() {
   const el = getGamepadFocus();
   if (!el) return false;
+  if (isTvTextField(el)) el.focus({ preventScroll: true });
   el.click();
   return true;
+}
+
+function isTvTextField(el) {
+  if (!document.documentElement.classList.contains("tv")) return false;
+  return (
+    el.tagName === "TEXTAREA" ||
+    (el.tagName === "INPUT" &&
+      !/^(button|checkbox|radio|range|submit|reset|color|file)$/i.test(el.type))
+  );
 }
 
 // Best-effort dismiss for the B button while a modal is open. Returns false
 // if there's nothing to dismiss, so the caller can fall back to page-back.
 export function dismissActiveOverlay() {
   const root = getScopeRoot();
-  if (root === document) return false;
+  if (root === document) {
+    // Full-screen dialogs that aren't "overlay"s (e.g. the profile editor)
+    // mark their Cancel button for Back.
+    const cancel = [...document.querySelectorAll('[role="dialog"] [data-gamepad-close]')]
+      .find((el) => el instanceof HTMLElement && el.offsetParent !== null);
+    if (cancel) {
+      cancel.click();
+      return true;
+    }
+    return false;
+  }
   const closeBtn = root.querySelector(
     '[data-gamepad-close], [aria-label="Close" i], .modal-close, .close-btn',
   );
@@ -205,10 +228,24 @@ export function moveGamepadFocus(direction) {
     // Candidate must lie (at least a bit) in the pressed direction.
     const primary = vx * dx + vy * dy;
     if (primary <= 0) continue;
+    // ...and past the current element's edge, so Right from a button can't
+    // land on something above it that merely sits a little further right.
+    const lead = dx
+      ? (dx > 0 ? center.x - fromRect.right : fromRect.left - center.x)
+      : (dy > 0 ? center.y - fromRect.bottom : fromRect.top - center.y);
+    if (lead <= 0) continue;
+    // Distance is measured edge to edge, not centre to centre, so a wide
+    // field's neighbour (a Save button beside it) beats a control below it.
+    const gap = Math.max(0, dx
+      ? (dx > 0 ? r.left - fromRect.right : fromRect.left - r.right)
+      : (dy > 0 ? r.top - fromRect.bottom : fromRect.top - r.bottom));
     // Penalise perpendicular drift so rows/columns feel straight rather
-    // than jumping diagonally to the nearest raw-distance element.
-    const perpendicular = Math.abs(vx * dy - vy * dx);
-    const score = primary + perpendicular * 2.5;
+    // than jumping diagonally; none at all when the two share a row/column.
+    const overlaps = dx
+      ? r.top < fromRect.bottom && r.bottom > fromRect.top
+      : r.left < fromRect.right && r.right > fromRect.left;
+    const perpendicular = overlaps ? 0 : Math.abs(vx * dy - vy * dx);
+    const score = gap + perpendicular * 2.5 + primary * 0.1;
     if (score < bestScore) {
       bestScore = score;
       best = el;

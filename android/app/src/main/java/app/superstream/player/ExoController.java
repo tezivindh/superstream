@@ -367,10 +367,11 @@ final class ExoController {
                 boolean sel = grp.isTrackSelected(t);
                 switch (grp.getType()) {
                     case C.TRACK_TYPE_VIDEO:
-                        if (f.height <= 0 || seenHeights.contains(f.height)) continue;
-                        seenHeights.add(f.height);
-                        if (playable) maxHeight = Math.max(maxHeight, f.height);
-                        put(quality, item(id, heightLabel(f.height) + (playable ? "" : " (not supported on this device)"),
+                        int ch = classHeight(f.width, f.height);
+                        if (f.height <= 0 || seenHeights.contains(ch)) continue;
+                        seenHeights.add(ch);
+                        if (playable) maxHeight = Math.max(maxHeight, ch);
+                        put(quality, item(id, heightLabel(ch) + (playable ? "" : " (not supported on this device)"),
                                 videoOverride && sel, playable));
                         break;
                     case C.TRACK_TYPE_AUDIO:
@@ -520,11 +521,26 @@ final class ExoController {
         }
     }
 
+    /**
+     * The usual resolution class of a picture, Netflix-style: widescreen crops
+     * count by their width too (1920x800 is 1080p, 1680x700 is 720p).
+     */
+    static int classHeight(int w, int h) {
+        int eff = Math.max(h, Math.round(w * 9f / 16f));
+        if (eff >= 1800) return 2160;
+        if (eff >= 1300) return 1440;
+        if (eff >= 950) return 1080;
+        if (eff >= 650) return 720;
+        if (eff >= 420) return 480;
+        if (eff >= 300) return 360;
+        return h;
+    }
+
     static String heightLabel(int h) {
-        if (h >= 2000) return "4K (" + h + "p)";
-        if (h >= 1400) return "2K (" + h + "p)";
-        if (h >= 1000) return "Full HD (" + h + "p)";
-        if (h >= 700) return "HD (" + h + "p)";
+        if (h >= 2160) return "4K (2160p)";
+        if (h >= 1440) return "2K (1440p)";
+        if (h >= 1080) return "Full HD (1080p)";
+        if (h >= 720) return "HD (720p)";
         return h + "p";
     }
 

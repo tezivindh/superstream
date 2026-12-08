@@ -154,7 +154,7 @@ function ProfileEditor({ profile, canDelete, onClose }) {
         <button className="nf-btn nf-btn-play" onClick={save} disabled={!name.trim()}>
           Save
         </button>
-        <button className="nf-btn nf-btn-info" onClick={onClose}>
+        <button className="nf-btn nf-btn-info" onClick={onClose} data-gamepad-close="">
           Cancel
         </button>
         {canDelete && (

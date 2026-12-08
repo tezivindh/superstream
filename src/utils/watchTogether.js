@@ -114,7 +114,7 @@ function connectAnd(first) {
   try {
     sock = new WebSocket(url);
   } catch {
-    set({ status: "error", error: "That server address isn't valid." });
+    set({ status: "error", error: /^ws:/i.test(url) && location.protocol === "https:" ? "Use a secure wss:// server address." : "That server address isn't valid." });
     return;
   }
   ws = sock;
