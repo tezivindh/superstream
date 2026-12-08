@@ -1026,7 +1026,9 @@
     "tryingNext": "{{a}} isn't working. Trying {{b}}…",
     "useSitePlayer": "Use the site's player",
     "useSuperstreamControls": "Back to Superstream controls",
-    "volume": "Volume"
+    "volume": "Volume",
+    "quality": "Quality",
+    "qualityOnlyOne": "the only quality this server offers"
   },
   "tabs": {
     "home": "Home",

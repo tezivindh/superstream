@@ -707,7 +707,14 @@ public class StreamPlayerPlugin extends Plugin {
             double buffered = o.optDouble("buffered", ct);
             if (duration >= 90) embedDuration = duration;
             JSONObject tr = o.optJSONObject("tracks");
-            if (tr != null) embedTracks = tr;
+            if (tr != null) {
+                embedTracks = tr;
+                // the site's player is playing: its qualities drive the Quality button
+                if (exo == null && tr.optJSONArray("quality") != null) {
+                    final JSONObject info = tr;
+                    getActivity().runOnUiThread(() -> { if (overlay != null && exo == null) overlay.onTracks(info); });
+                }
+            }
             String src = o.optString("src", "");
             if (streamUrl == null && !exoTried && duration >= 90 && src.startsWith("http")) {
                 Map<String, String> h = new HashMap<>();

@@ -1023,7 +1023,9 @@
     "tryingNext": "{{a}} no funciona. Probando {{b}}…",
     "useSitePlayer": "Usar el reproductor del sitio",
     "useSuperstreamControls": "Volver a los controles de Superstream",
-    "volume": "Volumen"
+    "volume": "Volumen",
+    "quality": "Calidad",
+    "qualityOnlyOne": "la única calidad que ofrece este servidor"
   },
   "tabs": {
     "home": "Inicio",

@@ -20,6 +20,21 @@ const HARD_TIMEOUT_MS = 30000; // page never finishes loading
 const MAX_AUTO_TRIES = 3;
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
+// Netflix-style resolution class (widescreen 1920x800 is 1080p), same
+// buckets as the embed script and the Android player.
+const qualityClass = (w, h) => {
+  const eff = Math.max(h || 0, Math.round(((w || 0) * 9) / 16));
+  if (!eff) return 0;
+  return eff >= 1800 ? 2160 : eff >= 1300 ? 1440 : eff >= 950 ? 1080 : eff >= 650 ? 720
+    : eff >= 420 ? 480 : eff >= 300 ? 360 : h || 0;
+};
+/** "Full HD (1080p)" / "1080p" → "1080p"; 2160 → "4K", 1440 → "2K". */
+const shortQuality = (label) => {
+  const m = /(\d{3,4})p/i.exec(String(label));
+  const h = m ? +m[1] : 0;
+  return h >= 2160 ? "4K" : h >= 1440 ? "2K" : h ? `${h}p` : String(label);
+};
+
 const fmt = (s) => {
   s = Math.max(0, Math.floor(s || 0));
   const h = Math.floor(s / 3600),
@@ -64,6 +79,7 @@ const IcSubs = () => (
     <path d="M3 5h18a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zm1 2v10h16V7zm2 6h5v2H6zm7 0h5v2h-5zM6 10h3v2H6zm5 0h7v2h-7z" />
   </Svg>
 );
+const IcQuality = () => <Svg><path d="M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zm0 2v10h16V7H4zm2 2h2v2h2V9h2v6h-2v-2H8v2H6V9zm8 0h3a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-1v1h-2v-1h0a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1zm1 2v2h1v-2h-1z" /></Svg>;
 const IcSpeed = () => <Svg><path d="M12 4a9 9 0 0 0-7.8 13.5l1.7-1A7 7 0 1 1 19 12h2a9 9 0 0 0-9-8zm4.2 3.4l-5 5.2a1.6 1.6 0 1 0 2.3 2.2l4.1-6.2z" /></Svg>;
 const IcServer = () => <Svg><path d="M4 4h16v6H4zm0 10h16v6H4zm3-8v2h2V6zm0 10v2h2v-2z" /></Svg>;
 const IcFull = ({ on }) =>
@@ -572,6 +588,56 @@ export default function DesktopPlayerControls({
                   );
                 })()}
               </div>
+              {(() => {
+                // Quality: what the server offers (Vidrift's API, or the site
+                // player's own renditions). One rendition = shown, not pickable.
+                const list = st?.av?.quality || [];
+                const playing = qualityClass(st?.vw, st?.vh) || st?.av?.maxHeight || 0;
+                if (!list.length && !playing) return null;
+                const sel = list.find((x) => x.selected);
+                const btnLabel = sel && !/^auto$/i.test(sel.label) ? shortQuality(sel.label) : playing ? shortQuality(playing + "p") : "Auto";
+                return (
+                  <div className="dpc-pop">
+                    <button
+                      className="dpc-btn dpc-btn--text"
+                      onClick={() => setMenu(menu === "quality" ? null : "quality")}
+                      aria-label={t("player.quality", "Quality")}
+                      title={t("player.quality", "Quality")}
+                    >
+                      <IcQuality />
+                      <span>{btnLabel}</span>
+                    </button>
+                    {menu === "quality" && (
+                      <div className="dpc-menu" role="menu">
+                        <div className="dpc-menu-head">{t("player.quality", "Quality")}</div>
+                        <div className="dpc-menu-list">
+                          {list.length > 1 ? (
+                            list.map((x) => (
+                              <button
+                                key={x.id}
+                                className={`dpc-menu-item${x.selected ? " is-on" : ""}`}
+                                onClick={() => (send({ cmd: "track", kind: "quality", id: x.id }), setMenu(null))}
+                              >
+                                <span className="dpc-check">{x.selected ? "✓" : ""}</span>
+                                <span className="dpc-menu-label">{x.label}</span>
+                              </button>
+                            ))
+                          ) : (
+                            <div className="dpc-menu-item is-on is-static">
+                              <span className="dpc-check">✓</span>
+                              <span className="dpc-menu-label">
+                                {playing ? shortQuality(playing + "p") : "Auto"}
+                                {" · "}
+                                {t("player.qualityOnlyOne", "the only quality this server offers")}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
               <div className="dpc-pop">
                 <button className="dpc-btn dpc-btn--text" onClick={() => setMenu(menu === "speed" ? null : "speed")} aria-label={t("player.speed", "Speed")}>
                   <IcSpeed />

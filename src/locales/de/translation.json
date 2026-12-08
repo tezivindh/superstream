@@ -1023,7 +1023,9 @@
     "tryingNext": "{{a}} funktioniert nicht. Versuche {{b}}…",
     "useSitePlayer": "Player der Seite nutzen",
     "useSuperstreamControls": "Zurück zu Superstream",
-    "volume": "Lautstärke"
+    "volume": "Lautstärke",
+    "quality": "Qualität",
+    "qualityOnlyOne": "die einzige Qualität dieses Servers"
   },
   "tabs": {
     "home": "Start",

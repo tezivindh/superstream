@@ -1023,7 +1023,9 @@
     "tryingNext": "{{a}} 无法使用，正在尝试 {{b}}…",
     "useSitePlayer": "使用网站播放器",
     "useSuperstreamControls": "返回 Superstream 控制",
-    "volume": "音量"
+    "volume": "音量",
+    "quality": "画质",
+    "qualityOnlyOne": "此服务器仅提供此画质"
   },
   "tabs": {
     "home": "首页",

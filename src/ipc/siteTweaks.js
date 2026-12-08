@@ -70,7 +70,7 @@ const SITE_RULES = [
     css: hideCss(".popup-selector", "#overlay-id"),
   },
   {
-    hosts: ["frembed.uno"],
+    hosts: ["frembed.rest", "frembed.uno"],
     css: hideCss(".popup-selector"),
   },
 ];

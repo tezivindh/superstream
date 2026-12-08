@@ -208,6 +208,107 @@
       return null;
     }
   }
+  // ── Quality ──────────────────────────────────────────────────────────────
+  // Vidrift documents a player API (vidrift.net/docs): vidrift:get-state is
+  // answered with vidrift:state {quality, qualities:[{value,label}]}, and
+  // vidrift:set {quality} picks one. The embed is our top page, so the
+  // player's "parent" is this same window. Other servers: the resolutions of
+  // the site's own player (hls.js levels, JW Player qualities).
+  var vrState = null, vrAskedAt = 0;
+  var VIDRIFT = /(^|\.)vidrift\.(net|in)$/.test(location.hostname);
+  function vrAsk() {
+    vrAskedAt = Date.now();
+    try { window.postMessage({ type: "vidrift:get-state" }, location.origin); } catch (e) {}
+  }
+  if (VIDRIFT) {
+    window.addEventListener("message", function (e) {
+      var d = e.data;
+      if (e.origin === location.origin && d && d.type === "vidrift:state") vrState = d;
+    });
+    vrAsk();
+    setTimeout(vrAsk, 3000);
+  }
+  // Netflix-style class of a picture: widescreen crops count by width too
+  // (1920x800 is 1080p), same buckets as the Android player.
+  function qClass(w, h) {
+    var eff = Math.max(h || 0, Math.round(((w || 0) * 9) / 16));
+    if (eff >= 1800) return 2160;
+    if (eff >= 1300) return 1440;
+    if (eff >= 950) return 1080;
+    if (eff >= 650) return 720;
+    if (eff >= 420) return 480;
+    if (eff >= 300) return 360;
+    return h || 0;
+  }
+  function qLabel(h) {
+    return h >= 2160 ? "4K (2160p)" : h >= 1440 ? "2K (1440p)" : h >= 1080 ? "Full HD (1080p)"
+      : h >= 720 ? "HD (720p)" : h + "p";
+  }
+  function qFromLabel(s) {
+    var m = /(\d{3,4})\s*p/i.exec(s || "");
+    return m ? +m[1] : /4k/i.test(s || "") ? 2160 : /2k/i.test(s || "") ? 1440 : 0;
+  }
+  /** {list:[{id,label,selected}], height} or null when there is nothing to show. */
+  function qualityInfo(v) {
+    var out = [], i, cur = 0, top = 0;
+    if (VIDRIFT) {
+      if (!vrState && Date.now() - vrAskedAt > 5000) vrAsk();
+      var qs = (vrState && vrState.qualities) || [];
+      for (i = 0; i < qs.length; i++) {
+        var hq = qFromLabel(qs[i].label), on = String(qs[i].value) === String(vrState.quality);
+        top = Math.max(top, hq);
+        if (on && hq) cur = hq;
+        out.push({ id: "vq:" + qs[i].value, label: hq ? qLabel(hq) : qs[i].label, selected: on });
+      }
+      if (out.length) return { list: out, height: cur || top || qClass(v.videoWidth, v.videoHeight) };
+    }
+    var j = jw(), lv;
+    if (j && j.getQualityLevels && (lv = j.getQualityLevels() || []).length >= 2) {
+      var cq = j.getCurrentQuality ? j.getCurrentQuality() : -1;
+      for (i = 0; i < lv.length; i++) {
+        var hj = lv[i].height ? qClass(lv[i].width, lv[i].height) : qFromLabel(lv[i].label);
+        top = Math.max(top, hj);
+        if (i === cq && hj) cur = hj;
+        out.push({ id: "jq:" + i, label: hj ? qLabel(hj) : lv[i].label || "Auto", selected: i === cq });
+      }
+      return { list: out, height: cur || top };
+    }
+    var h = hlsFor(v), seen = {};
+    if (h && h.levels && h.levels.length >= 2) {
+      var auto = h.autoLevelEnabled !== false && h.manualLevel === -1;
+      // a fixed pick is marked at once, before hls.js has finished switching
+      var want = !auto && h.manualLevel >= 0 ? h.manualLevel : h.currentLevel;
+      out.push({ id: "hq:-1", label: "Auto", selected: auto });
+      // highest first; one row per resolution class
+      var idx = h.levels.map(function (l, k) { return k; }).sort(function (a, b) {
+        return (h.levels[b].height || 0) - (h.levels[a].height || 0) || (h.levels[b].bitrate || 0) - (h.levels[a].bitrate || 0);
+      });
+      for (i = 0; i < idx.length; i++) {
+        var L = h.levels[idx[i]], c = qClass(L.width, L.height);
+        if (!c || seen[c]) continue;
+        seen[c] = 1;
+        top = Math.max(top, c);
+        // several encodes of one resolution share a row: mark it if any is picked
+        var same = h.levels[want] && qClass(h.levels[want].width, h.levels[want].height) === c;
+        out.push({ id: "hq:" + idx[i], label: qLabel(c), selected: !auto && same });
+      }
+      var pl = h.levels[want];
+      cur = pl ? qClass(pl.width, pl.height) : 0;
+      return out.length > 2 ? { list: out, height: cur || top } : null;
+    }
+    return null;
+  }
+  function qualitySelect(v, kind, n, raw) {
+    var j = jw(), h;
+    if (kind === "vq") {
+      try { window.postMessage({ type: "vidrift:set", quality: raw }, location.origin); } catch (e) {}
+      setTimeout(vrAsk, 800);
+    } else if (kind === "jq" && j && j.setCurrentQuality) j.setCurrentQuality(n);
+    else if (kind === "hq" && (h = hlsFor(v))) {
+      try { h.currentLevel = n; } catch (e) {} // -1 = automatic
+    }
+  }
+
   function langName(code) {
     if (!code) return "";
     try {
@@ -632,6 +733,12 @@
       if (list.length) t = [{ id: "off", label: "Off", selected: !any }].concat(list);
     }
     var res = { audio: a, text: t };
+    var q = null;
+    try { q = qualityInfo(v); } catch (e) {}
+    if (q) {
+      res.quality = q.list;
+      res.maxHeight = q.height || 0;
+    }
     if (alt) {
       res.alt = alt.map(function (s, k) {
         return { id: "alt:" + k, label: s.label, url: s.url, type: s.type, dom: s.dom || null, selected: !!s.selected };
@@ -643,6 +750,7 @@
     var p = String(id).split(":"), n = +p[1], j = jw(), h, i;
     // the site's own dub button (data-audio="…"): the site's player switches language
     if (p[0] === "dom") { window.__sbClickAudio(String(id).slice(4)); return; }
+    if (p[0] === "vq" || p[0] === "jq" || p[0] === "hq") { qualitySelect(v, p[0], n, String(id).slice(3)); return; }
     if (p[0] === "ts") { tsSelect(v, n); return; }
     if (p[0] === "jw" && j) j.setCurrentAudioTrack(n);
     else if (p[0] === "jwc" && j) j.setCurrentCaptions(n);

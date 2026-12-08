@@ -116,17 +116,20 @@ export const tmdbFetch = async (path, apiKey) => {
   return data;
 };
 
-// Documentation:
-// https://vsembed.su/api/
-// https://peachify.top/
-// https://vidfast.vc
-// https://vidlove.cc/#embed
-// https://rentry.co/aetherdomains
-// https://vidrift.net/docs
-// https://vidnest.fun
-// https://devideosrc.co/docs
-// https://frembed.bar/api-docs
-// https://on.kinohub.vip/
+// Documentation (checked 2026-12-08; quality = what each one documents about it):
+// https://vsembed.su/vidsrc/docs   VidSrc: postMessage play/pause/mute/seek/rate,
+//                                  quality only in its own gear menu (no API)
+// https://vidfast.vc               page is client-rendered, no readable docs
+// https://vidlove.cc/#embed        site and player.vidlove.cc do not resolve (down)
+// https://rentry.co/aetherdomains  Aether domain list (unreachable at last check)
+// https://vidrift.net/docs         Vidrift: vidrift:get-state → vidrift:state
+//                                  {quality, qualities}; vidrift:set {quality}
+// https://vidnest.fun              Vidnest: server=, startAt; nothing on quality
+// https://devideosrc.co/docs       DeVideoSrc: player API, no quality
+// https://frembed.rest/api-docs    Frembed (moved from frembed.bar / .uno): API
+//                                  /api/public/v1/… gives "quality": "HD" | "CAM"
+// https://on.kinohub.vip/          KinoHub (no docs page)
+// Quality picking: src/shared/embed/embed-takeover.js (qualityInfo).
 
 // ── Player Sources ────────────────────────────────────────────────────────────
 // supportsProgress: true = executeJavaScript tracking works for this source
@@ -266,9 +269,9 @@ const ALL_PLAYER_SOURCES = [
     colorParam: null,
     langParam: null,
     params: {},
-    movieUrl: (id) => `https://frembed.uno/embed/movie/${id}`,
+    movieUrl: (id) => `https://frembed.rest/embed/movie/${id}`,
     tvUrl: (id, season, ep) =>
-      `https://frembed.uno/embed/serie/${id}?sa=${season}&epi=${ep}`,
+      `https://frembed.rest/embed/serie/${id}?sa=${season}&epi=${ep}`,
   },
   {
     id: "kinohub",
