@@ -1,0 +1,12 @@
+.update-dialog { margin:auto; width:min(92vw,520px); padding:0; background:var(--surface); color:var(--text); border:1px solid var(--border); border-radius:16px; }
+.update-dialog::backdrop { background:#000b; }
+.update-panel { display:grid; gap:14px; padding:24px; background:var(--surface2); border-radius:14px; overflow-wrap:anywhere; }
+.update-panel p,.update-panel h3 { margin:0; }
+.update-panel p,.update-panel small { color:var(--text2); }
+.update-panel progress { width:100%; accent-color:var(--red); }
+.update-panel details div { white-space:pre-wrap; max-height:32vh; overflow:auto; margin-top:12px; }
+.update-panel summary { cursor:pointer; }
+.update-panel footer { display:flex; flex-wrap:wrap; gap:10px; }
+.update-panel .btn:not(.btn-ghost) { background:var(--red); color:white; }
+.update-panel :focus-visible { outline:3px solid var(--text); outline-offset:3px; }
+.update-panel button:disabled { opacity:.55; }

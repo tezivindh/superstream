@@ -284,6 +284,7 @@
         case "fetchSub":
           fetchSub(v, String(c.id || ""));
           break;
+        case "captions": window.__sbCaptions(v,c.vtt,c.label,c.lang); break;
         case "track":
           if (window.__sbSelectTrack) window.__sbSelectTrack(v, c.kind, c.id);
           reportN = 0; // send the new selection with the next report

@@ -1,3 +1,4 @@
+import {automatic,findSubs,label as subtitleLabel,loadSub,localSub} from "../platform/playbackSubs";
 // Superstream's own player controls on Windows, drawn over the embed
 // <webview>. The embed page itself is stripped down to its bare <video>
 // (src/shared/embed/embed-takeover.js, injected by src/ipc/embedControl.js),
@@ -322,6 +323,25 @@ export default function DesktopPlayerControls({
     [sources, menu],
   );
 
+  const [matches, setMatches] = useState([]);
+  const [message, setMessage] = useState("");
+  useEffect(() => {
+    let live = true;
+    setMatches([]);
+    setMessage("");
+    if (started && active) automatic(contentKey,send,()=>live).catch(e => live && flash(e.message));
+    return () => { live = false; };
+  }, [started,active,contentKey,loadKey]);
+
+  async function selectCaption(action) {
+    setMessage("Loading subtitles…");
+    try {
+      send(await action());
+      setMessage("");
+      setMenu(null);
+    } catch(e) { setMessage(e.message); }
+  }
+
   if (!active) return null;
 
   const coverShown = !siteMode && (!started || failed || !!error);
@@ -561,6 +581,23 @@ export default function DesktopPlayerControls({
                     <div className="dpc-av-col">
                       <div className="dpc-menu-head">{head}</div>
                       <div className="dpc-menu-list">
+                        {kind === "text" && <>
+                          <button className="dpc-menu-item" onClick={async () => {
+                            setMessage("Searching…");
+                            setMatches([]);
+                            try { setMatches(await findSubs(contentKey)); setMessage(""); }
+                            catch(e) { setMessage(e.message); }
+                          }}>Look for Subtitles</button>
+                          <label className="dpc-menu-item">Open subtitle file
+                            <input hidden type="file" accept=".srt,.vtt,.ass,.ssa" onChange={e=>{
+                              const f=e.target.files[0];
+                              if (f) selectCaption(async()=>localSub(new Uint8Array(await f.arrayBuffer()),f.name));
+                            }}/>
+                          </label>
+                          {message && <p role="status">{message}</p>}
+                          {matches.map((row,i)=><button className="dpc-menu-item" key={i} style={{whiteSpace:"normal",height:"auto"}}
+                            onClick={()=>selectCaption(()=>loadSub(contentKey,row))}>Apply · {subtitleLabel(row)}</button>)}
+                        </>}
                         {items.length === 0 && (
                           <div className="dpc-menu-item is-on is-static">
                             <span className="dpc-check">✓</span>

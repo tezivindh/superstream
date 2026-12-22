@@ -19,9 +19,11 @@ Get the latest version from [Releases](https://github.com/tezivindh/superstream/
 | Windows 10/11 | `Superstream-<version>-win-x64.exe` |
 | Android phone, tablet and Android TV | `Superstream-<version>.apk` |
 
-The apps check this page for updates and offer to install new versions.
+Official builds download and verify stable updates in the background. Open Settings → Updates to check progress or install. See [release and signing instructions](UPDATES.md).
 
 ## First start
+
+For the preview, see [TV pairing and subtitle setup](PAIRING.md).
 
 Superstream uses [TMDB](https://www.themoviedb.org/) for titles and artwork. Create a free account, open
 [Settings → API](https://www.themoviedb.org/settings/api) and paste the **API Read Access Token** into the app.

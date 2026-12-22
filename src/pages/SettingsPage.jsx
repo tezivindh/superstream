@@ -1,7 +1,9 @@
+import PairDevice from "../components/PairDevice";
+import {validateToken} from "../components/SetupScreen";
 import { useState, useEffect, useRef } from "react";
 import { useTranslation, Trans } from "react-i18next";
 import { UI_LANGUAGES, resolveLanguage } from "../i18n";
-import UpdateModal from "../components/UpdateModal";
+
 import {
   storage,
   STORAGE_KEYS,
@@ -21,11 +23,7 @@ import { SUBTITLE_LANGUAGES } from "../utils/subtitles";
 import { DEFAULT_INVIDIOUS_BASE } from "../components/TrailerModal";
 import { RATING_COUNTRIES } from "../utils/ageRating";
 import { WarningIcon } from "../components/Icons";
-import {
-  checkForUpdatesWithFallback,
-  UPDATE_SOURCES,
-  DEFAULT_UPDATE_SOURCE,
-} from "../utils/updates";
+import { UpdatePanel } from "../components/UpdateModal";
 import {
   HOME_ROWS,
   loadHomeLayout,
@@ -495,231 +493,21 @@ function CleanRow({
 }
 
 // ── Version & Update Section ──────────────────────────────────────────────────
+function TokenStatus({token,remove}) {
+  const [status,set] = useState("Token saved");
+  return <>
+    <span role="status">{status}</span>
+    <button className="btn btn-ghost" onClick={async () => {
+      set("Checking…");
+      const result = await validateToken(token);
+      set(result.ok ? "Connected" : "Validation failed · " + result.reason);
+    }}>Validate token</button>
+    <button className="btn btn-ghost" onClick={remove}>Remove token</button>
+  </>;
+}
+
 function VersionSection() {
-  const { t } = useTranslation();
-  const [checking, setChecking] = useState(false);
-  const [result, setResult] = useState(null); // { latest, current, url, hasUpdate } | { error }
-  const [showUpdateModal, setShowUpdateModal] = useState(false);
-  const [autoCheck, setAutoCheck] = useState(() => {
-    const stored = storage.get(STORAGE_KEYS.AUTO_CHECK_UPDATES);
-    return stored === null || stored === undefined ? true : !!stored;
-  });
-  const [autoSaved, setAutoSaved] = useState(false);
-  const [currentVersion, setCurrentVersion] = useState("0.0.0");
-  const [updateSource, setUpdateSource] = useState(
-    () => storage.get(STORAGE_KEYS.UPDATE_SOURCE) || DEFAULT_UPDATE_SOURCE,
-  );
-
-  useEffect(() => {
-    if (window.electron?.getAppVersion) {
-      window.electron.getAppVersion().then((v) => {
-        setCurrentVersion(v);
-      });
-    }
-  }, []);
-
-  const runCheck = async () => {
-    setChecking(true);
-    setResult(null);
-    try {
-      const r = await checkForUpdatesWithFallback(updateSource);
-      setResult(r);
-    } catch (e) {
-      setResult({
-        error:
-          e.message ||
-          t("settings.version.couldNotReach", {
-            name:
-              UPDATE_SOURCES[updateSource]?.label ||
-              t("settings.version.theUpdateServer"),
-          }),
-      });
-    } finally {
-      setChecking(false);
-    }
-  };
-
-  const changeSource = (src) => {
-    setUpdateSource(src);
-    storage.set(STORAGE_KEYS.UPDATE_SOURCE, src);
-    setResult(null);
-  };
-
-  const toggleAuto = (val) => {
-    setAutoCheck(val);
-    storage.set(STORAGE_KEYS.AUTO_CHECK_UPDATES, val ? 1 : 0);
-    setAutoSaved(true);
-    setTimeout(() => setAutoSaved(false), 1800);
-  };
-
-  return (
-    <div style={{ marginBottom: 40 }}>
-      <div className="settings-section-title">
-        {t("settings.version.title")}
-      </div>
-
-      {/* Version row */}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 16,
-          flexWrap: "wrap",
-          marginBottom: 20,
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <span style={{ fontSize: 13, color: "var(--text3)" }}>
-            {t("settings.version.current")}
-          </span>
-          <code
-            style={{
-              fontSize: 14,
-              fontWeight: 700,
-              color: "var(--text)",
-              background: "var(--surface2)",
-              border: "1px solid var(--border)",
-              borderRadius: 6,
-              padding: "4px 12px",
-            }}
-          >
-            v{currentVersion}
-          </code>
-        </div>
-
-        <button
-          className="btn btn-ghost"
-          disabled={checking}
-          onClick={runCheck}
-          style={{ opacity: checking ? 0.6 : 1 }}
-        >
-          {checking ? t("settings.version.checking") : t("settings.version.check")}
-        </button>
-
-        {/* Update source toggle */}
-        <div
-          style={{
-            display: "inline-flex",
-            border: "1px solid var(--border)",
-            borderRadius: 8,
-            overflow: "hidden",
-          }}
-        >
-          {Object.values(UPDATE_SOURCES).map((src) => (
-            <button
-              key={src.id}
-              onClick={() => changeSource(src.id)}
-              disabled={checking}
-              title={t("settings.version.checkVia", { source: src.label })}
-              style={{
-                border: "none",
-                padding: "6px 12px",
-                fontSize: 12,
-                fontWeight: 600,
-                cursor: checking ? "not-allowed" : "pointer",
-                background:
-                  updateSource === src.id ? "var(--red)" : "var(--surface2)",
-                color: updateSource === src.id ? "#fff" : "var(--text3)",
-              }}
-            >
-              {src.label}
-            </button>
-          ))}
-        </div>
-
-        {result && !result.error && result.hasUpdate && (
-          <button
-            onClick={() => setShowUpdateModal(true)}
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 6,
-              background: "rgba(229,9,20,0.12)",
-              border: "1px solid rgba(229,9,20,0.4)",
-              color: "var(--red)",
-              borderRadius: 8,
-              padding: "6px 14px",
-              fontSize: 13,
-              fontWeight: 600,
-              cursor: "pointer",
-              transition: "background 0.2s",
-            }}
-            onMouseEnter={(e) =>
-              (e.currentTarget.style.background = "rgba(229,9,20,0.22)")
-            }
-            onMouseLeave={(e) =>
-              (e.currentTarget.style.background = "rgba(229,9,20,0.12)")
-            }
-          >
-            {t("settings.version.available", { version: result.latest })}
-          </button>
-        )}
-
-        {result?.usedFallback && (
-          <span style={{ fontSize: 12, color: "var(--text3)" }}>
-            {t("settings.version.fallback", {
-              from:
-                UPDATE_SOURCES[result.fallbackFrom]?.label ||
-                result.fallbackFrom,
-              used: result.sourceLabel,
-            })}
-          </span>
-        )}
-
-        {result && !result.error && !result.hasUpdate && (
-          <span style={{ fontSize: 13, color: "#48c774", fontWeight: 500 }}>
-            {t("settings.version.upToDate")}
-          </span>
-        )}
-
-        {result?.error && (
-          <span style={{ fontSize: 13, color: "var(--red)" }}>
-            ✕ {result.error}
-          </span>
-        )}
-      </div>
-
-      {showUpdateModal && result?.hasUpdate && (
-        <UpdateModal
-          updateInfo={result}
-          onClose={() => setShowUpdateModal(false)}
-        />
-      )}
-
-      {/* Auto-check toggle */}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 12,
-          flexWrap: "wrap",
-        }}
-      >
-        <Toggle
-          value={autoCheck}
-          onChange={toggleAuto}
-          title={
-            autoCheck
-              ? t("settings.version.disableAutoCheck")
-              : t("settings.version.enableAutoCheck")
-          }
-        />
-        <div>
-          <div style={{ fontSize: 14, fontWeight: 500, color: "var(--text)" }}>
-            {t("settings.version.autoCheckTitle")}
-          </div>
-          <div style={{ fontSize: 12, color: "var(--text3)", marginTop: 2 }}>
-            {t("settings.version.autoCheckDesc")}
-          </div>
-        </div>
-        {autoSaved && (
-          <span style={{ fontSize: 12, color: "#48c774" }}>
-            {t("settings.common.savedCheck")}
-          </span>
-        )}
-      </div>
-    </div>
-  );
+  return <UpdatePanel />;
 }
 
 // ── Home Layout Section ───────────────────────────────────────────────────────
@@ -2038,6 +1826,29 @@ function TmdbLanguageSection() {
 }
 
 // ── Subtitle Settings ─────────────────────────────────────────────────────────
+function SearchPreferences() {
+  const [language,setLanguage] = useStored("subSecondary","");
+  const [provider,setProvider] = useStored("subProvider","SubDL");
+  const [delay,setDelay] = useStored("subDelay",0);
+  return <div style={{display:"grid",gap:12,marginBottom:20}}>
+    <Preference name="subSearch" title="Automatically search on playback" />
+    <Preference name="subFetch" title="Download the best match automatically" />
+    {!isAndroid && <Preference name="subAuto" title="Enable downloaded subtitles automatically" />}
+    <Preference name="subRemember" title="Remember my subtitle selection" />
+    <label>Secondary language <select value={language} onChange={e=>setLanguage(e.target.value)}>
+      <option value="">None</option>{SUBTITLE_LANGUAGES.map(l=><option key={l.code} value={l.code}>{l.label}</option>)}
+    </select></label>
+    <label>Preferred provider <select value={provider} onChange={e=>setProvider(e.target.value)}>
+      <option>SubDL</option><option>Wyzie</option>
+    </select></label>
+    <label>Subtitle delay in seconds (applies on load) <input type="number" step="0.25" value={delay} onChange={e=>setDelay(e.target.value)} /></label>
+  </div>;
+}
+function Preference({name,title}) {
+  const [value,setValue]=useStored(name,false);
+  return <label><input type="checkbox" checked={value} onChange={e=>setValue(e.target.checked)} /> {title}</label>;
+}
+
 function SubtitleSettingsSection() {
   const { t } = useTranslation();
   const [enabled, setEnabled] = useState(
@@ -2093,6 +1904,7 @@ function SubtitleSettingsSection() {
         {t("settings.subtitles.title")}
       </div>
 
+      <SearchPreferences />
       {/* Source info */}
       <div
         style={{
@@ -2227,7 +2039,7 @@ function SubtitleSettingsSection() {
                 }}
                 onClick={() =>
                   window.electron?.openExternal(
-                    "https://sub.wyzie.ru",
+                    "https://sub.wyzie.io/redeem",
                   )
                 }
               >
@@ -2277,7 +2089,7 @@ function SubtitleSettingsSection() {
                   style={{ padding: "6px 12px", fontSize: 12 }}
                   onClick={() =>
                     window.electron?.openExternal(
-                      `https://store.wyzie.io/dashboard?key=${wyzieApiKey.trim()}`,
+                      "https://store.wyzie.io/dashboard",
                     )
                   }
                   title={t("settings.subtitles.openDashboard")}
@@ -3436,6 +3248,7 @@ function SettingsTopBar({ sectionRefs, contentRef }) {
 export default function SettingsPage({
   apiKey,
   onChangeApiKey,
+  onRemoveApiKey,
   initialSection,
   onNavigate,
 }) {
@@ -3816,9 +3629,11 @@ export default function SettingsPage({
                 }}
               >
                 {apiKey
-                  ? apiKey.slice(0, 8) + "••••••••••••••••"
+                  ? "••••••••••••••••"
                   : t("settings.general.notSet")}
               </code>
+              <PairDevice configured={!!apiKey} />
+              {apiKey && <TokenStatus token={apiKey} remove={onRemoveApiKey} />}
               <button className="btn btn-ghost" onClick={onChangeApiKey}>
                 {t("settings.general.changeToken")}
               </button>
@@ -4370,7 +4185,8 @@ export default function SettingsPage({
             title={t("settings.groups.subtitles.title")}
             subtitle={t("settings.groups.subtitles.subtitle")}
           />
-          {isAndroid ? <SubtitleStyleSettings /> : <SubtitleSettingsSection />}
+          {isAndroid && <SubtitleStyleSettings />}
+          <SubtitleSettingsSection />
         </div>
 
         {/* ══════════════════════════════════════════════════════════════════ */}

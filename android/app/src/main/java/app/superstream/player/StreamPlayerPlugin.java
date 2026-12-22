@@ -100,6 +100,7 @@ public class StreamPlayerPlugin extends Plugin {
     private volatile boolean altAutoDone;    // preferred dub already applied (or the user picked one)
     private volatile String pendingAlt;      // dub asked for via the site's own menu, waiting for its file
     private volatile String currentAltLabel; // dub playing after a switch (menu-only sites)
+    private boolean captionReady;
     private boolean fillSent;                // fill/fit sent to the site's video frame
     // subtitle files the embed loaded: handed to ExoPlayer as extra tracks
     private final List<String> subUrls = Collections.synchronizedList(new ArrayList<>());
@@ -240,6 +241,7 @@ public class StreamPlayerPlugin extends Plugin {
                 embedDuration = 0;
                 embedTracks = null;
                 altAutoDone = false;
+                captionReady = false;
                 fillSent = false;
                 pendingAlt = null;
                 currentAltLabel = null;
@@ -621,11 +623,46 @@ public class StreamPlayerPlugin extends Plugin {
 
     // ── Frame ⇄ native ─────────────────────────────────────────────────────────
 
+    @PluginMethod public void chooseCaption(PluginCall call) {
+        JSONArray rows=call.getArray("rows");
+        String[] labels=new String[rows.length()];
+        for (int i=0;i<labels.length;i++) labels[i]=rows.optString(i);
+        getActivity().runOnUiThread(() -> new android.app.AlertDialog.Builder(getActivity())
+                .setTitle("Apply subtitles")
+                .setItems(labels,(d,index)->call.resolve(new JSObject().put("index",index)))
+                .setOnCancelListener(d->call.resolve()).show());
+    }
+
+    @PluginMethod public void openCaption(PluginCall call) {
+        Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE);
+        if (i.resolveActivity(getContext().getPackageManager())==null) { call.reject("No file picker installed"); return; }
+        startActivityForResult(call,i,"captionFile");
+    }
+
+    @com.getcapacitor.annotation.ActivityCallback private void captionFile(PluginCall call, androidx.activity.result.ActivityResult result) {
+        if (call==null) return;
+        if (result.getData()==null || result.getData().getData()==null) { call.resolve(); return; }
+        Uri uri=result.getData().getData();
+        new Thread(()->{
+            try (InputStream in=getContext().getContentResolver().openInputStream(uri)) {
+                ByteArrayOutputStream out=new ByteArrayOutputStream();
+                byte[] buf=new byte[8192];
+                int n;
+                while ((n=in.read(buf))!=-1) {
+                    if (out.size()+n>4000000) throw new java.io.IOException();
+                    out.write(buf,0,n);
+                }
+                call.resolve(new JSObject().put("data",android.util.Base64.encodeToString(out.toByteArray(),2)));
+            } catch(Exception e) { call.reject("Choose a subtitle file smaller than 4 MB"); }
+        }).start();
+    }
+
     private void sendCommand(JSONObject c) {
         if (webView == null || c == null) return;
         if ("rate".equals(c.optString("cmd"))) wantedRate = (float) c.optDouble("r", 1);
         if (exo != null) {
-            exo.command(c);
+            if ("captions".equals(c.optString("cmd"))) onEmbedSubs(c);
+            else exo.command(c);
             return;
         }
         sendToFrame(c);
@@ -751,6 +788,10 @@ public class StreamPlayerPlugin extends Plugin {
         if (container != null) container.setKeepScreenOn(!paused);
         if (overlay != null) overlay.onProgress(ct, dur, paused, buffered);
         // the site's video frame is known once it reports: tell it fill / fit once
+        if (!captionReady && !paused && ct > 0 && dur >= 90) {
+            captionReady = true;
+            notifyListeners("captionReady",new JSObject());
+        }
         if (!fillSent && exo == null && dur >= 90) {
             fillSent = true;
             applyFill();
@@ -1024,6 +1065,7 @@ public class StreamPlayerPlugin extends Plugin {
         try {
             List<String> subs;
             synchronized (subUrls) { subs = new ArrayList<>(subUrls); }
+            captionReady = false;
             exo = new ExoController(getContext(), streamUrl, streamKind, new HashMap<>(streamHeaders), subs, start,
                     new ExoController.Listener() {
                         @Override public void onProgress(double ct, double dur, boolean paused, double buf, int vw, int vh) {

@@ -5,7 +5,8 @@
   "backgroundColor": "#0a0a0a",
   "android": {
     "backgroundColor": "#0a0a0a",
-    "webContentsDebuggingEnabled": true
+    "loggingBehavior": "none",
+    "webContentsDebuggingEnabled": false
   },
   "plugins": {
     "SystemBars": {

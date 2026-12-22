@@ -127,6 +127,7 @@ const COMMAND_JS = (c) => `(function(c){
       case 'volume': b.volume = Math.max(0, Math.min(1, +c.v)); if (b.volume > 0) b.muted = false; break;
       case 'mute': b.muted = !!c.on; break;
       case 'rate': b.playbackRate = +c.r || 1; break;
+      case 'captions': window.__sbCaptions(b,c.vtt,c.label,c.lang); break;
       case 'track':
         if (c.kind && window.__sbSelectTrack) { window.__sbSelectTrack(b, c.kind, c.id); break; }
         for (var t = 0; t < b.textTracks.length; t++)

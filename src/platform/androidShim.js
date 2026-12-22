@@ -19,6 +19,7 @@ if (isAndroidRuntime && !window.electron) {
   const { LocalNotifications } = await import("@capacitor/local-notifications");
   const { StreamPlayer, onPlayerEvent } = await import("./nativePlayer");
   const { registerPlugin } = await import("@capacitor/core");
+  const vault = registerPlugin("DevicePairing");
   const AppUpdater = registerPlugin("AppUpdater");
 
   document.documentElement.classList.add("android");
@@ -128,31 +129,19 @@ if (isAndroidRuntime && !window.electron) {
     getBlockStats: async () => readBlockStats(),
 
     // In-app updates (GitHub release APK -> system installer)
-    detectUpdateFormat: async () => "apk",
-    downloadAndInstallUpdate: async ({ url, format }) => {
-      if (format !== "apk") return { ok: false, error: "Invalid format" };
-      try {
-        await AppUpdater.downloadAndInstall({ url });
-        return { ok: true };
-      } catch (e) {
-        return { ok: false, error: e?.message || "Update failed" };
-      }
-    },
-    cancelUpdate: () => AppUpdater.cancel().catch(() => {}),
-    onUpdateProgress: (cb) => {
-      const h = AppUpdater.addListener("progress", cb);
-      return { off: () => h.then((x) => x.remove()) };
-    },
-    offUpdateProgress: (h) => h?.off?.(),
+    updater: action => AppUpdater.update({ action }),
 
     // Secure storage (API keys)
-    secureGet: async (key) => {
-      const { value } = await Preferences.get({ key: `secure_${key}` });
-      return value ?? null;
+    secureGet: async key => {
+      const { value } = await vault.credential({key});
+      if (value) return value;
+      const legacy = await Preferences.get({key: "secure_" + key});
+      if (legacy.value) await window.electron.secureSet(key,legacy.value);
+      return legacy.value;
     },
-    secureSet: async (key, value) => {
-      if (!value) await Preferences.remove({ key: `secure_${key}` });
-      else await Preferences.set({ key: `secure_${key}`, value: String(value) });
+    secureSet: async (key,value) => {
+      await vault.credential({key,value:String(value || "")});
+      await Preferences.remove({key: "secure_" + key});
       return true;
     },
 
@@ -192,7 +181,8 @@ if (isAndroidRuntime && !window.electron) {
     },
     resetApp: async () => {
       await StreamPlayer.clearData({ cookies: true }).catch(() => {});
-      await Preferences.clear();
+      await vault.credential({clear:true});
+        await Preferences.clear();
       localStorage.removeItem(BS_KEY);
       return { ok: true };
     },
@@ -205,7 +195,7 @@ if (isAndroidRuntime && !window.electron) {
     pickFolder: async () => null,
     checkDownloader: async () => ({ ok: false }),
     getScheduledBackupSettings: async () => ({ enabled: false }),
-    searchSubtitles: unavailable,
+    searchSubtitles: async args => (await import("./playbackSubs")).androidSearch(args),
     resolveHiAnime: unavailable,
     windowIsMaximized: async () => false,
     getPipWebContentsId: async () => null,

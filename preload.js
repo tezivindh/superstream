@@ -126,6 +126,7 @@ contextBridge.exposeInMainWorld("electron", {
   deleteAllDownloads: () => ipcRenderer.invoke("delete-all-downloads"),
   resetApp: () => ipcRenderer.invoke("reset-app"),
   // Subtitles
+  subtitleBytes: id => ipcRenderer.invoke("subtitle-bytes",id),
   searchSubtitles: (args) => ipcRenderer.invoke("search-subtitles", args),
   getSubtitleUrl: (args) => ipcRenderer.invoke("get-subtitle-url", args),
   downloadSubtitlesForFile: (args) =>
@@ -174,10 +175,7 @@ contextBridge.exposeInMainWorld("electron", {
     ipcRenderer.invoke("get-video-duration", filePath),
   setZoomFactor: (factor) => webFrame.setZoomFactor(factor),
   // Auto-updater
-  detectUpdateFormat: () => ipcRenderer.invoke("detect-update-format"),
-  downloadAndInstallUpdate: (args) =>
-    ipcRenderer.invoke("download-and-install-update", args),
-  cancelUpdate: () => ipcRenderer.invoke("cancel-update"),
+  updater: action => ipcRenderer.invoke("updater", action),
   // Watch Together invite links
   getLaunchLink: () => ipcRenderer.invoke("get-launch-link"),
   onDeepLink: (cb) => {
@@ -186,12 +184,6 @@ contextBridge.exposeInMainWorld("electron", {
     return h;
   },
   offDeepLink: (h) => ipcRenderer.removeListener("deep-link", h),
-  onUpdateProgress: (cb) => {
-    const h = (_, data) => cb(data);
-    ipcRenderer.on("update-progress", h);
-    return h;
-  },
-  offUpdateProgress: (h) => ipcRenderer.removeListener("update-progress", h),
   // Scheduled backups
   getScheduledBackupSettings: () =>
     ipcRenderer.invoke("get-scheduled-backup-settings"),
