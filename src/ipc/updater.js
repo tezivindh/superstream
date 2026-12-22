@@ -2,7 +2,8 @@ const { app, ipcMain, Notification } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 const { promisify } = require("node:util");
-const { spawn, execFile, spawnSync } = require("node:child_process");
+const { execFile, spawnSync } = require("node:child_process");
+const startHelper = require("./startHelper");
 const release = require("./release");
 const run = promisify(execFile);
 const win = process.platform === "win32";
@@ -142,10 +143,9 @@ async function install(quit) {
     if (win) {
       const helper = path.join(dir,"install.ps1");
       fs.copyFileSync(path.join(__dirname,"install.ps1"),helper);
-      const child = spawn(path.join(process.env.SystemRoot,"System32","WindowsPowerShell","v1.0","powershell.exe"),
+      const child = await startHelper(path.join(process.env.SystemRoot,"System32","WindowsPowerShell","v1.0","powershell.exe"),
         ["-NoProfile","-NonInteractive","-ExecutionPolicy","RemoteSigned","-File",helper,process.execPath,file,info.hash,info.latest],
-        { detached:true, windowsHide:true, cwd:dir, stdio:"ignore" });
-      await new Promise((ok,bad) => { child.once("error",bad); child.once("spawn",ok); });
+        dir);
       const signal = path.join(dir, "helper-" + child.pid);
       while (!fs.existsSync(signal)) {
         if (child.exitCode !== null || child.signalCode)

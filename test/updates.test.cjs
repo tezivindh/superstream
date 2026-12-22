@@ -6,6 +6,22 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 const { version, select, authenticate, download, verify, request } = require("../src/ipc/release");
 const data = Buffer.from("verified bytes");
+const startHelper = require("../src/ipc/startHelper");
+test("Windows retries busy launches but starts only one helper", async () => {
+  const { EventEmitter } = require("node:events");
+  let count = 0;
+  const child = await startHelper("helper", [], ".", (_, args, opts) => {
+    assert.equal(opts.detached, count === 0);
+    const busy = Object.assign(Error("spawn EBUSY"), { code:"EBUSY" });
+    if (++count === 1) throw busy;
+    const proc = new EventEmitter();
+    process.nextTick(() => count === 2 ? proc.emit("error", busy) : proc.emit("spawn"));
+    return proc;
+  });
+  assert.ok(child);
+  assert.equal(count, 3);
+  await assert.rejects(startHelper("helper", [], ".", () => { throw Error("permission denied"); }), /permission denied/);
+});
 const hash = crypto.createHash("sha256").update(data).digest("hex");
 const info = {name:"Superstream-2.0.0-win-x64.exe", hash, size:data.length};
 const release = { tag_name:"v2.0.0", assets:[{...info,digest:"sha256:"+hash}] };

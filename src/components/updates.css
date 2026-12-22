@@ -1,5 +1,9 @@
 .update-dialog { margin:auto; width:min(92vw,520px); padding:0; background:var(--surface); color:var(--text); border:1px solid var(--border); border-radius:16px; }
 .update-dialog::backdrop { background:#000b; }
+.update-dialog.tv-pair { width:min(94vw, 1000px); }
+.tv-pair .update-panel { grid-template-columns:auto 1fr; align-items:center; }
+.tv-pair img { grid-column:1; grid-row:1 / span 5; width:min(68vh, 42vw, 480px); image-rendering:pixelated; }
+.tv-pair footer { justify-content:center; }
 .update-panel { display:grid; gap:14px; padding:24px; background:var(--surface2); border-radius:14px; overflow-wrap:anywhere; }
 .update-panel p,.update-panel h3 { margin:0; }
 .update-panel p,.update-panel small { color:var(--text2); }

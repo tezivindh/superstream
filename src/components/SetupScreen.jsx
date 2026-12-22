@@ -118,6 +118,7 @@ export default function SetupScreen({ onSave, onSkip }) {
     }
   };
 
+  if (isTV()) return <div className="apikey-modal"><PairDevice onSkip={onSkip} /></div>;
   return (
     <div className="apikey-modal">
       <div className="apikey-box">
@@ -125,7 +126,6 @@ export default function SetupScreen({ onSave, onSkip }) {
           <SuperstreamLogo />
         </div>
         <div className="apikey-title">SUPERSTREAM</div>
-        <PairDevice />
         <p className="apikey-sub">
           Enter your <strong>free</strong> TMDB{" "}
           <strong>Read Access Token</strong> to get started.

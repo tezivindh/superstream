@@ -15,7 +15,7 @@ const labels = {
   invalid: "TMDB rejected the token. Your previous token is unchanged.",
 };
 
-export default function PairDevice({ configured = false }) {
+export default function PairDevice({ configured = false, onSkip }) {
   const tv = isTV();
   const [state, set] = useState(null);
   const dialog = useRef();
@@ -24,11 +24,17 @@ export default function PairDevice({ configured = false }) {
     attempt.current++;
     pairing.stop();
     set(null);
+    onSkip?.();
   };
-  useEffect(() => () => {
-    attempt.current++;
-    if (isAndroid && attempt.current > 1) pairing.stop();
-  }, []);
+  useEffect(() => {
+    if (tv && onSkip) start();
+    return () => {
+      if (attempt.current) {
+        attempt.current++;
+        pairing.stop();
+      }
+    };
+  }, [tv, !!onSkip]);
   useEffect(() => {
     if (!state) return;
     if (!dialog.current.open) dialog.current.showModal();
@@ -60,7 +66,8 @@ export default function PairDevice({ configured = false }) {
       const { qr, name } = await pairing.receive();
       if (attempt.current !== id) return;
       const code = qrcode(0,"M");
-      code.addData(qr);
+      // The QR byte encoder expects ASCII. Preserve Unicode TV model names.
+      code.addData(qr.replace(/[^\x00-\x7f]/g, c => "\\u" + c.charCodeAt(0).toString(16).padStart(4,"0")));
       code.make();
       set({name, phase:"waiting", left:120, image:code.createDataURL(6,24)});
     } catch(e) {
@@ -78,10 +85,10 @@ export default function PairDevice({ configured = false }) {
     }
   }
   return <>
-    <button className="btn" data-pair onClick={start}>
+    {!onSkip && <button className="btn" data-pair onClick={start}>
       {tv ? "Get Access Token from Mobile" : "Share Access Token"}
-    </button>
-    {state && <dialog ref={dialog} className="update-dialog" onCancel={close}
+    </button>}
+    {state && <dialog ref={dialog} className={tv && state.phase === "waiting" ? "update-dialog tv-pair" : "update-dialog"} onCancel={close}
       aria-label="Connect Superstream" onKeyDown={e => {
         if (!e.key.startsWith("Arrow")) return;
         e.preventDefault();
@@ -90,9 +97,9 @@ export default function PairDevice({ configured = false }) {
       }}>
       <section className="update-panel" style={{textAlign:"center",justifyItems:"center",gap:10}}>
         {state.phase === "waiting" && <>
-          <h3>{state.name}</h3>
-          <img src={state.image} alt="Temporary Superstream pairing QR code" style={{width:"min(42vh, 85vw, 390px)",imageRendering:"pixelated"}} />
-          <p>On the same network, open Superstream on your phone.<br/>Settings → TMDB → Share Access Token</p>
+          <h3>{onSkip ? "Log in with QR code" : state.name}</h3>
+          <img src={state.image} alt="Temporary Superstream pairing QR code" />
+          <p>On the same network, open Superstream on your Android phone.<br/>Settings → TMDB → Share Access Token<br/>Scan this code and confirm sharing with {state.name}.</p>
           <small>Expires in {state.left}s</small>
         </>}
         {state.phase === "confirm" && <p>Share your TMDB token with <strong>{state.name}</strong> ({state.ip})? Only continue if you scanned your own TV.</p>}
@@ -101,7 +108,7 @@ export default function PairDevice({ configured = false }) {
           {state.phase === "confirm" && <button className="btn" onClick={send}>Confirm sharing</button>}
           {["error","invalid","expired","failed","waiting"].includes(state.phase) &&
             <button className="btn" onClick={start}>{tv ? "Regenerate QR Code" : "Retry scan"}</button>}
-          {state.phase !== "connecting" && state.phase !== "validating" && <button className="btn btn-ghost" onClick={close}>{state.phase === "success" ? "Done" : "Cancel"}</button>}
+          {state.phase !== "connecting" && state.phase !== "validating" && <button className="btn btn-ghost" onClick={state.phase === "success" && tv ? () => location.reload() : close}>{state.phase === "success" ? "Done" : onSkip ? "Skip for now" : "Cancel"}</button>}
         </footer>
       </section>
     </dialog>}
