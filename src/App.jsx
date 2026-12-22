@@ -1147,9 +1147,21 @@ export default function App() {
     [navigate],
   );
 
+  const readyVersion = updateBanner?.latest;
+  useEffect(() => {
+    if (isAndroid && isTV() && readyVersion) setShowUpdateModal(true);
+  }, [readyVersion]);
+
+  const updateDialog = showUpdateModal && (
+    <UpdateModal
+      activeDownloads={activeDownloadCount}
+      onClose={() => { dismiss(update.latest); setShowUpdateModal(false); }}
+    />
+  );
+
   if (!apiKeyLoaded) return null; // wait for secure storage to resolve
   if (!apiKey && !skipped)
-    return <SetupScreen onSave={saveApiKey} onSkip={() => setSkipped(true)} />;
+    return <><SetupScreen onSave={saveApiKey} onSkip={() => setSkipped(true)} />{updateDialog}</>;
 
   const hasCustomTitlebar = platform === "win32" || platform === "linux";
 
@@ -1158,6 +1170,7 @@ export default function App() {
     return (
       <>
         {hasCustomTitlebar && <WindowTitlebar />}
+        {updateDialog}
         <ProfilePicker
           onDone={() => {
             markPicked();
@@ -1386,7 +1399,7 @@ export default function App() {
             offline={offline}
           />
         )}
-        {updateBanner && (
+        {updateBanner && !(isAndroid && isTV()) && (
           <div
             style={{
               position: "fixed",
@@ -1442,12 +1455,7 @@ export default function App() {
             </button>
           </div>
         )}
-        {showUpdateModal && (
-          <UpdateModal
-            activeDownloads={activeDownloadCount}
-            onClose={() => { dismiss(update.latest); setShowUpdateModal(false); }}
-          />
-        )}
+        {updateDialog}
         {toast && <div className="toast">{toast}</div>}
 
         {/* ── Episode check status pill / result card ── */}

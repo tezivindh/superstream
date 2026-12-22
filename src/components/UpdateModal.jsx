@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { useUpdate, updateAction } from "../utils/updates";
+import { isTV } from "../platform";
 import "./updates.css";
 
 const labels = {
@@ -34,7 +35,7 @@ export function UpdatePanel({ onClose, activeDownloads }) {
     {u.notes && <details><summary tabIndex={0}>Release notes</summary><div tabIndex={0}>{u.notes}</div></details>}
     {activeDownloads > 0 && <p>Restarting will interrupt {activeDownloads} active downloads.</p>}
     <footer>
-      {u.phase === "ready" && <button className="btn" onClick={() => updateAction("install")}>Update Now</button>}
+      {u.phase === "ready" && <button className="btn" data-install-update onClick={() => updateAction("install")}>Update Now</button>}
       <button className="btn btn-ghost" disabled={busy || downloading} onClick={() => updateAction("check")}>
         {u.phase === "error" ? "Retry" : "Check for Updates"}
       </button>
@@ -45,13 +46,29 @@ export function UpdatePanel({ onClose, activeDownloads }) {
 
 export default function UpdateModal(props) {
   const dialog = useRef(null);
+  const { phase } = useUpdate();
   useEffect(() => {
     const el = dialog.current;
     el.showModal();
     return () => el.close();
   }, []);
+  useEffect(() => {
+    if (!isTV()) return;
+    const root = dialog.current;
+    const target = root.querySelector("[data-install-update]") || root.querySelector("button:enabled");
+    target?.focus();
+  }, [phase]);
   function navigate(e) {
-    if (!e.key.startsWith("Arrow") || (e.target.closest("details div") && ["ArrowDown","ArrowUp"].includes(e.key))) return;
+    if (isTV() && (e.key === "Enter" || e.keyCode === 23 || e.key === "Select")) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.repeat) e.target.closest("button:enabled,summary")?.click();
+      return;
+    }
+    if (!e.key.startsWith("Arrow")) return;
+    const notes = e.target.closest("details div");
+    if (notes && ((e.key === "ArrowUp" && notes.scrollTop > 0) ||
+      (e.key === "ArrowDown" && notes.scrollTop + notes.clientHeight < notes.scrollHeight - 1))) return;
     const items = [...dialog.current.querySelectorAll("button:enabled,summary,details[open] div")];
     const direction = ["ArrowUp","ArrowLeft"].includes(e.key) ? -1 : 1;
     e.preventDefault();

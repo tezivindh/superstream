@@ -3,13 +3,14 @@ on:
   workflow_dispatch:
   push:
     branches: [feature/device-pairing]
-    tags: ['v*']
+    tags: ['v*', 'android-v*']
 permissions:
   contents: read
 env:
   UPDATE_PUBLIC_KEY: ${{ vars.UPDATE_PUBLIC_KEY }}
 jobs:
   desktop:
+    if: startsWith(github.ref_name, 'android-v') == false
     strategy:
       fail-fast: false
       matrix:
@@ -90,7 +91,11 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: android, path: 'out/*.apk', if-no-files-found: error }
   publish:
-    if: github.ref_type == 'tag' && github.event_name == 'push'
+    if: >-
+      always() && !cancelled() && github.ref_type == 'tag' && github.event_name == 'push' &&
+      needs.android.result == 'success' &&
+      (needs.desktop.result == 'success' ||
+       (startsWith(github.ref_name, 'android-v') && needs.desktop.result == 'skipped'))
     needs: [desktop, android]
     runs-on: ubuntu-latest
     permissions:
@@ -104,9 +109,13 @@ jobs:
       - run: node scripts/release.cjs sign
         env:
           UPDATE_PRIVATE_KEY: ${{ secrets.UPDATE_PRIVATE_KEY }}
-      - name: Publish complete release
+      - name: Publish verified packages
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" out/* --verify-tag --draft --title "Superstream $GITHUB_REF_NAME" --notes-file CHANGELOG.md
-          gh release edit "$GITHUB_REF_NAME" --draft=false --latest
+          if [[ "$GITHUB_REF_NAME" == android-v* ]]; then
+            gh release edit "$GITHUB_REF_NAME" --draft=false --latest=false
+          else
+            gh release edit "$GITHUB_REF_NAME" --draft=false --latest
+          fi

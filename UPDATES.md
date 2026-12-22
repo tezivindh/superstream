@@ -25,3 +25,7 @@ The CI configure step embeds only the public key. For a local desktop build with
 Run `npm ci`, `node --test test/updates.test.cjs`, `npm run android:build` and `node scripts/gradle.cjs :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease` with Java 21+ and Android SDK 36. Build desktop artifacts on their respective hosts with `npm run dist:win`, `npm run dist:mac` and `npm run dist:linux`.
 
 Before rollout, test two signed versions on isolated installations. Record settings, login, watch history and downloaded content before and after. Test a concurrent launch, locked files, failed startup and restored installation on Windows. On mobile and TV test denial, retry, permission return, system confirmation, D-pad focus, canceled installation and relaunch. On every platform test closed-app scheduling, offline recovery, reboot, interrupted transfer, insufficient space, repeated clicks, corrupted cache and the already-current case. Verify that Update Now reuses the cached bytes. Do not publish test releases to production.
+
+## Android-only fixes
+
+Tag android-vX.Y.Z to build and publish only the signed universal APK. This keeps the latest cross-platform release selected for desktop and existing Android clients. Install an Android-only fix from its GitHub release. The next full tag must have a higher version.

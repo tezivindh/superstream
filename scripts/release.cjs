@@ -6,7 +6,8 @@ const pkg = require("../package.json");
 const v = pkg.version;
 version(v);
 const preview = process.env.GITHUB_REF_TYPE === "branch" || process.env.GITHUB_EVENT_NAME === "workflow_dispatch";
-if (!preview && process.env.GITHUB_REF_NAME !== "v" + v) throw Error("Tag must match package.json");
+const androidOnly = process.env.GITHUB_REF_NAME === "android-v" + v;
+if (!preview && !androidOnly && process.env.GITHUB_REF_NAME !== "v" + v) throw Error("Tag must match package.json");
 const key = preview && !process.env.UPDATE_PUBLIC_KEY ? null : crypto.createPublicKey(process.env.UPDATE_PUBLIC_KEY);
 if (key && key.asymmetricKeyType !== "ed25519") throw Error("Expected Ed25519 public key");
 const targets = {
@@ -29,7 +30,8 @@ if (action === "configure") {
     fs.copyFileSync("dist/"+matches[0],"out/"+name(target));
   }
 } else if (action === "sign") {
-  const files = Object.values(targets).flat().map(name).concat("Superstream-"+v+".apk");
+  const files = androidOnly ? [] : Object.values(targets).flat().map(name);
+  files.push("Superstream-"+v+".apk");
   const sums = [];
   for (const file of files) {
     const hash = crypto.createHash("sha256").update(fs.readFileSync("out/"+file)).digest("hex");

@@ -10,3 +10,5 @@
 .update-panel .btn:not(.btn-ghost) { background:var(--red); color:white; }
 .update-panel :focus-visible { outline:3px solid var(--text); outline-offset:3px; }
 .update-panel button:disabled { opacity:.55; }
+html.tv .update-panel button { min-height:44px; }
+html.tv .update-panel :focus { outline:3px solid white; outline-offset:3px; }

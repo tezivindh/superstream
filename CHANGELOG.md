@@ -1,10 +1,7 @@
-# Superstream 1.3.1
+# Android 1.3.2
 
-**Android phone and TV** — Install the same APK on both devices. This is a new installation with a new signing identity. It can coexist with 1.2.6 and the preview. Your old data stays in the previous app. Keep it until you have transferred anything you need. Future upgrades will use this new identity.
+On Android TV, the update dialog now opens when a verified update is ready. Update Now gets focus first. Use the D-pad to move, press OK to activate, or Back to dismiss.
 
-Configure TMDB on the phone, choose Get Access Token from Mobile on the TV, then use Settings → TMDB → Share Access Token on the phone. Scan the two-minute code and confirm your TV. Both devices must be on the same local network.
+Install this APK over Superstream 1.3.1 on the TV. No uninstall is needed. Android may ask for installation permission and confirmation. This release also supports phones.
 
-- Search Wyzie or SubDL during playback using your own provider key. Load local subtitle files, set language preferences and adjust timing.
-- Background downloads and verified updates on supported platforms.
-- Windows x64 and ARM64 installers, universal macOS DMG, and Linux x64 and ARM64 packages.
-- Desktop downloads include detached signatures and SHA256SUMS. Windows and macOS builds do not have platform signing certificates.
+This Android-only fix is a direct download. The automatic update feed still points to the latest release that includes every platform.
