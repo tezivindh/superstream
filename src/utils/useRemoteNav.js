@@ -44,6 +44,7 @@ export function useRemoteNav({ onBack, canGoBack, closeTransient }) {
     if (!isAndroid) return;
 
     const onKeyDown = (e) => {
+      if (document.querySelector("dialog.update-dialog[open]")) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const dir = ARROWS[e.key];
       const target = document.activeElement;
@@ -78,6 +79,8 @@ export function useRemoteNav({ onBack, canGoBack, closeTransient }) {
     import("@capacitor/app").then(({ App }) => {
       if (cancelled) return;
       sub = App.addListener("backButton", () => {
+        const dialog = document.querySelector("dialog.update-dialog[open]");
+        if (dialog) { dialog.dispatchEvent(new Event("cancel")); return; }
         const active = document.activeElement;
         if (isTextField(active)) {
           active.blur();

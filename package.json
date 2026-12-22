@@ -106,6 +106,7 @@
     ],
     "nsis": {
       "oneClick": false,
+      "include": "build/installer.nsh",
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
       "allowElevation": true,
@@ -149,30 +150,19 @@
       ]
     },
     "linux": {
+      "maintainer": "tezivindh <tezivindh@users.noreply.github.com>",
       "target": [
         {
-          "target": "AppImage",
-          "arch": [
-            "x64"
-          ]
+          "target": "AppImage"
         },
         {
-          "target": "deb",
-          "arch": [
-            "x64"
-          ]
+          "target": "deb"
         },
         {
-          "target": "rpm",
-          "arch": [
-            "x64"
-          ]
+          "target": "rpm"
         },
         {
-          "target": "pacman",
-          "arch": [
-            "x64"
-          ]
+          "target": "pacman"
         }
       ],
       "category": "Utility",

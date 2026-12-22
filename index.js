@@ -399,6 +399,7 @@ function createWindow() {
   // Intercept close if downloads are active
   let closeResponsePending = false;
   mainWindow.on("close", (e) => {
+    if (updating) return;
     const running = downloadsIpc
       .getDownloads()
       .filter((d) => d.status === "downloading");
@@ -626,12 +627,15 @@ ipcMain.handle("get-launch-link", () => {
   return l;
 });
 
+const updater = require("./src/ipc/updater");
+let updating = false;
 const gotTheLock = app.requestSingleInstanceLock();
 
 if (!gotTheLock) {
   app.quit();
 } else {
   app.on("second-instance", (_event, argv) => {
+    if (!updater.activate(argv, createWindow)) return;
     if (mainWindow) {
       if (mainWindow.isMinimized()) mainWindow.restore();
       mainWindow.focus();
@@ -663,7 +667,11 @@ if (!gotTheLock) {
     } catch (e) {
       console.warn("[dns] DoH setup failed:", e.message);
     }
-    createWindow();
+    updater.start(getMainWindow, createWindow, () => {
+      updating = true;
+      downloadsIpc.killAllDownloads();
+      app.quit();
+    });
   });
   app.on("window-all-closed", () => app.quit());
   app.on("before-quit", () => discordRpc.shutdown());

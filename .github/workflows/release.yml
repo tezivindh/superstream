@@ -1,0 +1,105 @@
+name: Stable release
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/device-pairing]
+    tags: ['v*']
+permissions:
+  contents: read
+env:
+  UPDATE_PUBLIC_KEY: ${{ vars.UPDATE_PUBLIC_KEY }}
+jobs:
+  desktop:
+    strategy:
+      matrix:
+        include:
+          - { os: windows-latest, target: win }
+          - { os: ubuntu-22.04, target: linux }
+          - { os: windows-latest, target: winarm }
+          - { os: ubuntu-24.04-arm, target: linuxarm }
+          - { os: macos-latest, target: mac }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: node scripts/release.cjs configure
+      - run: node --test test/updates.test.cjs
+      - run: npm ci
+      - if: startsWith(matrix.target, 'linux')
+        run: sudo apt-get update && sudo apt-get install -y rpm libarchive-tools squashfs-tools
+      - shell: bash
+        run: |
+          target="${{ matrix.target }}"
+          if [[ "$target" == *arm ]]; then
+            npm run "dist:${target%arm}" -- --arm64
+          else
+            npm run "dist:$target"
+          fi
+        env:
+          APPLE_ID: ${{ matrix.target == 'mac' && secrets.APPLE_ID || '' }}
+          APPLE_TEAM_ID: ${{ matrix.target == 'mac' && secrets.APPLE_TEAM_ID || '' }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ matrix.target == 'mac' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
+          CSC_LINK: ${{ matrix.target == 'mac' && secrets.MAC_CERTIFICATE || startsWith(matrix.target, 'win') && secrets.WINDOWS_CERTIFICATE || '' }}
+          CSC_KEY_PASSWORD: ${{ matrix.target == 'mac' && secrets.MAC_CERTIFICATE_PASSWORD || startsWith(matrix.target, 'win') && secrets.WINDOWS_CERTIFICATE_PASSWORD || '' }}
+      - run: node scripts/release.cjs ${{ matrix.target }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: out/*
+          if-no-files-found: error
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: |
+          chmod +x android/gradlew
+          npm run android:build
+          node scripts/gradle.cjs testDebugUnitTest
+      - if: github.ref_type == 'branch'
+        run: mkdir out && node scripts/gradle.cjs assembleDebug && cp android/app/build/outputs/apk/debug/app-debug.apk out/
+      - if: github.ref_type == 'tag' && github.event_name == 'push'
+        name: Sign and check the universal mobile and TV APK
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          PROPERTIES: ${{ secrets.ANDROID_KEYSTORE_PROPERTIES }}
+        run: |
+          set -eu
+          trap 'rm -f android/app/release.jks android/keystore.properties' EXIT
+          echo "$KEYSTORE" | base64 -d > android/app/release.jks
+          printf '%s\nstoreFile=release.jks\n' "$PROPERTIES" > android/keystore.properties
+          unset KEYSTORE PROPERTIES
+          node scripts/gradle.cjs assembleRelease
+          mkdir out
+          apk="out/Superstream-$(node -p "require('./package.json').version").apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "$apk"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$apk" > cert.txt
+          grep -Fx 'Signer #1 certificate SHA-256 digest: 68c62ef1766a0128936cb092b826bd38ec359f583ca29a259d5f0f2932432332' cert.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: android, path: 'out/*.apk', if-no-files-found: error }
+  publish:
+    if: github.ref_type == 'tag' && github.event_name == 'push'
+    needs: [desktop, android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/download-artifact@v4
+        with: { path: out, merge-multiple: true }
+      - run: node scripts/release.cjs sign
+        env:
+          UPDATE_PRIVATE_KEY: ${{ secrets.UPDATE_PRIVATE_KEY }}
+      - name: Publish complete release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" out/* --verify-tag --draft --generate-notes
+          gh release edit "$GITHUB_REF_NAME" --draft=false --latest

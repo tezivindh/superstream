@@ -54,10 +54,7 @@ const LibraryPage = lazy(() => import("./pages/LibraryPage"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage"));
 const DownloadsPage = lazy(() => import("./pages/DownloadsPage"));
 const GenrePage = lazy(() => import("./pages/GenrePage"));
-import {
-  checkForUpdatesWithFallback,
-  DEFAULT_UPDATE_SOURCE,
-} from "./utils/updates";
+import { useUpdate } from "./utils/updates";
 
 // Main tabs (tab bar / sidebar): each starts its own Back history.
 const ROOT_TABS = ["home", "history", "downloads", "settings"];
@@ -113,7 +110,9 @@ export default function App() {
   const [history, setHistory] = useState(() => storage.get("history") || []);
   const [watched, setWatched] = useState(() => storage.get("watched") || {});
   const [toast, setToast] = useState(null);
-  const [updateBanner, setUpdateBanner] = useState(null);
+  const update = useUpdate(true);
+  const [dismissed, dismiss] = useState(null);
+  const updateBanner = update.phase === "ready" && update.latest !== dismissed && update;
   const [showUpdateModal, setShowUpdateModal] = useState(false);
   // null | "checking" | { entries: object[] } | "none"
   const [episodeCheckStatus, setEpisodeCheckStatus] = useState(null);
@@ -173,24 +172,10 @@ export default function App() {
       const lastVersion = localStorage.getItem("superstream_lastVersion");
       if (lastVersion && lastVersion !== version) {
         clearAppCaches();
+        showToast("Update successfully installed · " + version);
       }
       localStorage.setItem("superstream_lastVersion", version);
     });
-  }, []);
-
-  // ── Startup update check ─────────────────────────────────────────────────
-  useEffect(() => {
-    // On unless the user turned it off (matches the Settings toggle default)
-    const auto = storage.get("autoCheckUpdates");
-    if (!capabilities.selfUpdate || auto === 0 || auto === false) return;
-    const source =
-      storage.get(STORAGE_KEYS.UPDATE_SOURCE) || DEFAULT_UPDATE_SOURCE;
-    checkForUpdatesWithFallback(source)
-      .then((r) => {
-        if (r.hasUpdate) setUpdateBanner(r);
-      })
-      .catch(() => {}); // silently ignore network errors on startup
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Re-run the release check when the app comes back to the front and every
@@ -1420,7 +1405,7 @@ export default function App() {
             }}
           >
             <span>
-              🎉 {t("app.updateBanner.available", { version: updateBanner.latest })}
+              Superstream {updateBanner.latest} is ready to install
             </span>
             <button
               onClick={() => setShowUpdateModal(true)}
@@ -1435,10 +1420,10 @@ export default function App() {
                 cursor: "pointer",
               }}
             >
-              {t("app.updateBanner.install")}
+              Review update
             </button>
             <button
-              onClick={() => setUpdateBanner(null)}
+              onClick={() => dismiss(update.latest)}
               style={{
                 background: "transparent",
                 border: "none",
@@ -1454,11 +1439,10 @@ export default function App() {
             </button>
           </div>
         )}
-        {showUpdateModal && updateBanner && (
+        {showUpdateModal && (
           <UpdateModal
-            updateInfo={updateBanner}
             activeDownloads={activeDownloadCount}
-            onClose={() => setShowUpdateModal(false)}
+            onClose={() => { dismiss(update.latest); setShowUpdateModal(false); }}
           />
         )}
         {toast && <div className="toast">{toast}</div>}

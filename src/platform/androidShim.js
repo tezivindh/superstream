@@ -128,22 +128,7 @@ if (isAndroidRuntime && !window.electron) {
     getBlockStats: async () => readBlockStats(),
 
     // In-app updates (GitHub release APK -> system installer)
-    detectUpdateFormat: async () => "apk",
-    downloadAndInstallUpdate: async ({ url, format }) => {
-      if (format !== "apk") return { ok: false, error: "Invalid format" };
-      try {
-        await AppUpdater.downloadAndInstall({ url });
-        return { ok: true };
-      } catch (e) {
-        return { ok: false, error: e?.message || "Update failed" };
-      }
-    },
-    cancelUpdate: () => AppUpdater.cancel().catch(() => {}),
-    onUpdateProgress: (cb) => {
-      const h = AppUpdater.addListener("progress", cb);
-      return { off: () => h.then((x) => x.remove()) };
-    },
-    offUpdateProgress: (h) => h?.off?.(),
+    updater: action => AppUpdater.update({ action }),
 
     // Secure storage (API keys)
     secureGet: async (key) => {
