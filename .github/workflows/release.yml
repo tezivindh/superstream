@@ -11,6 +11,7 @@ env:
 jobs:
   desktop:
     strategy:
+      fail-fast: false
       matrix:
         include:
           - { os: windows-latest, target: win }
@@ -30,6 +31,8 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y rpm libarchive-tools squashfs-tools
       - shell: bash
         run: |
+          if [[ -z "$CSC_LINK" ]]; then unset CSC_LINK CSC_KEY_PASSWORD; fi
+          if [[ -z "$APPLE_ID" ]]; then unset APPLE_ID APPLE_TEAM_ID APPLE_APP_SPECIFIC_PASSWORD; fi
           target="${{ matrix.target }}"
           if [[ "$target" == *arm ]]; then
             npm run "dist:${target%arm}" -- --arm64
