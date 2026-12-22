@@ -73,6 +73,8 @@ jobs:
           PROPERTIES: ${{ secrets.ANDROID_KEYSTORE_PROPERTIES }}
         run: |
           set -eu
+          : "${KEYSTORE:?Configure ANDROID_KEYSTORE_BASE64}"
+          : "${PROPERTIES:?Configure ANDROID_KEYSTORE_PROPERTIES}"
           trap 'rm -f android/app/release.jks android/keystore.properties' EXIT
           echo "$KEYSTORE" | base64 -d > android/app/release.jks
           printf '%s\nstoreFile=release.jks\n' "$PROPERTIES" > android/keystore.properties
@@ -82,7 +84,9 @@ jobs:
           apk="out/Superstream-$(node -p "require('./package.json').version").apk"
           cp android/app/build/outputs/apk/release/app-release.apk "$apk"
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$apk" > cert.txt
-          grep -Fx 'Signer #1 certificate SHA-256 digest: 68c62ef1766a0128936cb092b826bd38ec359f583ca29a259d5f0f2932432332' cert.txt
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" > package.txt
+          grep -F "package: name='app.superstream.android'" package.txt
+          grep -Fx 'Signer #1 certificate SHA-256 digest: 2e8bf9034d64a9b0103d3c4894f544a15bfabc3fbbe1bcbbe38ed6ec06bd081d' cert.txt
       - uses: actions/upload-artifact@v4
         with: { name: android, path: 'out/*.apk', if-no-files-found: error }
   publish:
@@ -104,5 +108,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" out/* --verify-tag --draft --generate-notes
+          gh release create "$GITHUB_REF_NAME" out/* --verify-tag --draft --title "Superstream $GITHUB_REF_NAME" --notes-file CHANGELOG.md
           gh release edit "$GITHUB_REF_NAME" --draft=false --latest

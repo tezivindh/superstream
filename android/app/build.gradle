@@ -47,6 +47,7 @@ android {
     buildTypes {
         debug { applicationIdSuffix ".preview" }
         release {
+            applicationIdSuffix ".android"
             if (keystorePropsFile.exists()) {
                 signingConfig signingConfigs.release
             }
