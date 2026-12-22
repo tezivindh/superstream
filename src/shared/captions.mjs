@@ -1,5 +1,15 @@
 import { unzipSync } from "fflate";
 
+export async function firstPlayable(rows, load, active) {
+  let error;
+  for (const row of rows.slice(0, 3)) {
+    if (!active()) return;
+    try { return await load(row); }
+    catch (e) { error = e; }
+  }
+  throw error || Error("No subtitles found");
+}
+
 export function identify(key) {
   const m = /^(movie|tv)_(\d+)(?:_s(\d+)e(\d+))?$/.exec(key);
   if (!m || (m[1] === "tv") !== !!m[3]) throw Error("Select a movie or episode first");

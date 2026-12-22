@@ -75,7 +75,7 @@ export async function search({ tmdbId, mediaType, season, episode, languages, su
       if (mediaType === "tv" && episode != null)
         params.set("episode", String(episode));
 
-      if (wyzieApiKey) params.set("key", wyzieApiKey);
+      params.set("key", wyzieApiKey.trim());
 
       const baseUrl = "https://sub.wyzie.io/search";
 
@@ -98,13 +98,13 @@ export async function search({ tmdbId, mediaType, season, episode, languages, su
           const fullUrl = rawUrl.startsWith("http")
             ? rawUrl
             : `https://sub.wyzie.io${rawUrl.startsWith("/") ? "" : "/"}${rawUrl}`;
+          const release = typeof r.release === "string" ? r.release : "";
           const displayName =
-            r.display_name ||
+            r.fileName || release || r.display_name ||
             r.name ||
             r.release_name ||
             r.title ||
             r.SubFileName ||
-            r.fileName ||
             "";
           const lang = (r.language || "").toUpperCase();
           const hiTag = r.isHearingImpaired ? " [HI]" : "";
@@ -116,12 +116,12 @@ export async function search({ tmdbId, mediaType, season, episode, languages, su
             direct_url: fullUrl,
             file_name: displayName || fallback,
             language: r.language || "",
-            release: displayName || fallback,
+            release: release || displayName || fallback,
             uploader: "Wyzie",
-            download_count: 0,
+            download_count: Number(r.downloadCount) || 0,
             hearing_impaired: !!r.isHearingImpaired,
-            ai_translated: !!r.isAiTranslated,
-            machine_translated: false,
+            ai_translated: !!(r.ai || r.isAiTranslated),
+            machine_translated: !!r.machine,
             ratings: 0,
             fps: null,
             from_trusted: false,
@@ -146,10 +146,12 @@ export async function search({ tmdbId, mediaType, season, episode, languages, su
   if (!providers.length) return {ok:false,wyzie_auth_error:true,error:"Add a free Wyzie or SubDL key in Settings → Subtitles."};
   if (provider === "Wyzie") providers.reverse();
   const errors = [];
+  let authError = false;
   for (const query of providers) {
     const result = await query();
     if (result.ok) return result;
+    if (result.wyzie_auth_error) authError = true;
     errors.push(result.error);
   }
-  return {ok:false,error:errors.join(" · ")};
+  return {ok:false,error:errors.join(" · "),wyzie_auth_error:authError};
 }

@@ -1833,7 +1833,7 @@ function SearchPreferences() {
   return <div style={{display:"grid",gap:12,marginBottom:20}}>
     <Preference name="subSearch" title="Automatically search on playback" />
     <Preference name="subFetch" title="Download the best match automatically" />
-    {!isAndroid && <Preference name="subAuto" title="Enable downloaded subtitles automatically" />}
+    <Preference name="subAuto" title="Enable downloaded subtitles automatically" />
     <Preference name="subRemember" title="Remember my subtitle selection" />
     <label>Secondary language <select value={language} onChange={e=>setLanguage(e.target.value)}>
       <option value="">None</option>{SUBTITLE_LANGUAGES.map(l=><option key={l.code} value={l.code}>{l.label}</option>)}
@@ -1865,6 +1865,7 @@ function SubtitleSettingsSection() {
   const [showWyzieKey, setShowWyzieKey] = useState(false);
   const [wyzieCopied, setWyzieCopied] = useState(false);
   const [wyzieClearConfirm, setWyzieClearConfirm] = useState(false);
+  const [saveError, setSaveError] = useState("");
   const [saved, setSaved] = useState(false);
 
   // Load keys from secure storage
@@ -1887,11 +1888,21 @@ function SubtitleSettingsSection() {
     });
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
+    setSaved(false);
+    setSaveError("");
+    try {
+      const results = await Promise.all([
+        secureStorage.set(STORAGE_KEYS.SUBDL_API_KEY, subdlApiKey.trim()),
+        secureStorage.set(STORAGE_KEYS.WYZIE_API_KEY, wyzieApiKey.trim()),
+      ]);
+      if (results.some(r => r !== true && !r?.ok)) throw Error();
+    } catch {
+      setSaveError("Could not save subtitle keys. Check secure storage and retry.");
+      return;
+    }
     storage.set(STORAGE_KEYS.SUBTITLE_ENABLED, enabled ? 1 : 0);
     storage.set(STORAGE_KEYS.SUBTITLE_LANG, lang);
-    secureStorage.set(STORAGE_KEYS.SUBDL_API_KEY, subdlApiKey.trim());
-    secureStorage.set(STORAGE_KEYS.WYZIE_API_KEY, wyzieApiKey.trim());
     // refresh playerSettings prop (subtitle lang)
     window.dispatchEvent(new CustomEvent("superstream:player-settings-changed"));
     setSaved(true);
@@ -1973,8 +1984,7 @@ function SubtitleSettingsSection() {
         </span>
       </div>
 
-      {enabled && (
-        <>
+      <>
           {/* Default language */}
           <div style={{ marginBottom: 16 }}>
             <div
@@ -2182,9 +2192,8 @@ function SubtitleSettingsSection() {
               )}
             </div>
           </div>
-        </>
-      )}
-
+      </>
+      {saveError && <p role="alert">{saveError}</p>}
       <div
         style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 8 }}
       >
@@ -4725,7 +4734,6 @@ function SubtitleStyleSettings() {
   const [size, setSize] = useStored("subSize", "m");
   const [color, setColor] = useStored("subColor", "white");
   const [bg, setBg] = useStored("subBackground", true);
-  const [auto, setAuto] = useStored("subAuto", false);
   return (
     <>
       <ChoiceRow
@@ -4754,12 +4762,6 @@ function SubtitleStyleSettings() {
           description="Easier to read on bright scenes."
           value={bg}
           onChange={setBg}
-        />
-        <ToggleRow
-          label="Turn subtitles on automatically"
-          description="When the stream has subtitles in your language."
-          value={auto}
-          onChange={setAuto}
         />
       </div>
       <p className="ss-desc">

@@ -1023,7 +1023,7 @@ public class StreamPlayerPlugin extends Plugin {
         try {
             java.io.File dir = new java.io.File(getContext().getCacheDir(), "subs");
             dir.mkdirs();
-            java.io.File f = new java.io.File(dir, Integer.toHexString((label + vtt.length()).hashCode()) + ".vtt");
+            java.io.File f = new java.io.File(dir, Integer.toHexString(vtt.hashCode()) + ".vtt");
             try (java.io.FileOutputStream out = new java.io.FileOutputStream(f)) {
                 out.write(vtt.getBytes(java.nio.charset.StandardCharsets.UTF_8));
             }

@@ -242,8 +242,13 @@ final class ExoController {
     void addSubtitleFile(String uri, String label, String lang) {
         if (released) return;
         for (String[] x : extraSubs) {
-            if (x[1].equals(label)) { pendingTextLabel = label; selectPendingText(player.getCurrentTracks()); return; }
+            if (x[1].equals(label) && x[0].equals(uri)) {
+                pendingTextLabel = label;
+                selectPendingText(player.getCurrentTracks());
+                return;
+            }
         }
+        extraSubs.removeIf(x -> x[1].equals(label));
         extraSubs.add(new String[]{uri, label, lang});
         pendingTextLabel = label;
         long pos = player.getCurrentPosition();

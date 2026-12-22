@@ -1,6 +1,6 @@
 import { CapacitorHttp } from "@capacitor/core";
 import { search } from "../shared/search.mjs";
-import { captions, identify } from "../shared/captions.mjs";
+import { captions, identify, firstPlayable } from "../shared/captions.mjs";
 import { storage, secureStorage, STORAGE_KEYS } from "../utils/storage";
 import { isAndroid } from "./index";
 
@@ -59,6 +59,6 @@ export async function automatic(key,send,active) {
   const rows=await findSubs(key);
   if (!active() || !storage.get("subFetch")) return;
   const enable=storage.get("subAuto");
-  const cmd=await loadSub(key,rows[0],enable);
-  if (enable && active()) await send(cmd);
+  const cmd=await firstPlayable(rows,row=>loadSub(key,row,enable),active);
+  if (cmd && enable && active()) await send(cmd);
 }
