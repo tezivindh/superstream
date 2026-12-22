@@ -5,6 +5,7 @@ import android.content.Intent;
 import android.os.Build;
 import android.os.SystemClock;
 import android.util.Base64;
+import app.superstream.net.NetBypass;
 import androidx.activity.result.ActivityResult;
 import com.getcapacitor.*;
 import com.getcapacitor.annotation.*;
@@ -25,8 +26,8 @@ public class PairingPlugin extends Plugin {
     private TokenVault vault;
     private volatile Session current;
     private JSONObject scanned;
-    private static final OkHttpClient api = new OkHttpClient.Builder()
-            .followRedirects(false).callTimeout(10,TimeUnit.SECONDS).build();
+    private static final OkHttpClient api = NetBypass.httpClient().newBuilder()
+            .followRedirects(false).callTimeout(15,TimeUnit.SECONDS).build();
 
     @Override public void load() { vault = new TokenVault(getContext()); }
 
@@ -111,17 +112,21 @@ public class PairingPlugin extends Plugin {
                         session.server.close();
                         String token=in.readUTF();
                         session.phase="validating";
-                        boolean valid=validate(token);
+                        int reply=validate(token,api);
                         synchronized (this) {
                             if (current!=session || SystemClock.elapsedRealtime()>=session.deadline) break;
-                            if (valid) vault.put("apikey",token);
-                            session.phase=valid ? "success" : "invalid";
+                            if (reply==1) {
+                                try { vault.put("apikey",token); }
+                                catch (Exception e) { reply=3; }
+                            }
+                            session.phase=reply==1 ? "success" : reply==0 ? "invalid" :
+                                    reply==3 ? "storage" : "unreachable";
                         }
-                        socket.getOutputStream().write(valid ? 1 : 0);
+                        socket.getOutputStream().write(reply);
                         return;
                     } catch(IOException | IllegalArgumentException e) {
                         if (session.server.isClosed()) {
-                            if (!session.phase.equals("success")) session.phase="failed";
+                            if (session.phase.equals("connecting")) session.phase="failed";
                             return;
                         }
                     }
@@ -134,11 +139,17 @@ public class PairingPlugin extends Plugin {
         },"tv-pairing").start();
     }
 
-    private static boolean validate(String token) throws IOException {
-        if (token.isEmpty() || token.length()>8192) return false;
-        Request req=new Request.Builder().url("https://api.themoviedb.org/3/configuration")
-                .header("Authorization","Bearer "+token).build();
-        try (Response res=api.newCall(req).execute()) { return res.code()==200; }
+    // Wire replies 0 and 1 remain compatible with 1.3.2 phones.
+    static int validate(String token, OkHttpClient client) {
+        if (token.isEmpty() || token.length()>8192) return 0;
+        try {
+            Request req=new Request.Builder().url("https://api.themoviedb.org/3/configuration")
+                    .header("Authorization","Bearer "+token).build();
+            try (Response res=client.newCall(req).execute()) {
+                return res.code()==200 ? 1 : res.code()==401 ? 0 : 2;
+            }
+        } catch (IOException e) { return 2; }
+        catch (IllegalArgumentException e) { return 0; }
     }
 
     @PluginMethod public void status(PluginCall call) {
@@ -193,7 +204,7 @@ public class PairingPlugin extends Plugin {
                 }},null);
                 try (SSLSocket socket=(SSLSocket)tls.getSocketFactory().createSocket()) {
                     socket.connect(new InetSocketAddress(q.getString("ip"),q.getInt("port")),6000);
-                    socket.setSoTimeout(17000);
+                    socket.setSoTimeout(22000);
                     socket.startHandshake();
                     DataOutputStream out=new DataOutputStream(socket.getOutputStream());
                     out.writeUTF(q.getString("secret"));
@@ -202,6 +213,8 @@ public class PairingPlugin extends Plugin {
                     int reply=socket.getInputStream().read();
                     if (reply==1) call.resolve();
                     else if (reply==0) call.reject("TMDB rejected this token. Check it on your phone.");
+                    else if (reply==2) call.reject("Connected to the TV, but it could not verify the token with TMDB. Try again later.");
+                    else if (reply==3) call.reject("TMDB accepted the token, but the TV could not save it. Check TV storage.");
                     else throw new IOException();
                 }
             } catch(Exception e) { call.reject("Could not confirm transfer. Check the TV and use the same local network."); }

@@ -11,6 +11,8 @@ const labels = {
   validating: "Checking your token with TMDB…",
   success: "✓ Connected to TMDB",
   failed: "Connection interrupted. Check the network and try again.",
+  unreachable: "Phone connected. The TV could not verify the token with TMDB. Check the TV’s internet connection and retry.",
+  storage: "TMDB accepted the token, but the TV could not save it. Check TV storage and retry.",
   expired: "Code expired. Generate another code.",
   invalid: "TMDB rejected the token. Your previous token is unchanged.",
 };
@@ -106,7 +108,7 @@ export default function PairDevice({ configured = false, onSkip }) {
         <strong role="status">{state.error || labels[state.phase]}</strong>
         <footer>
           {state.phase === "confirm" && <button className="btn" onClick={send}>Confirm sharing</button>}
-          {["error","invalid","expired","failed","waiting"].includes(state.phase) &&
+          {["error","invalid","expired","failed","waiting","unreachable","storage"].includes(state.phase) &&
             <button className="btn" onClick={start}>{tv ? "Regenerate QR Code" : "Retry scan"}</button>}
           {state.phase !== "connecting" && state.phase !== "validating" && <button className="btn btn-ghost" onClick={state.phase === "success" && tv ? () => location.reload() : close}>{state.phase === "success" ? "Done" : onSkip ? "Skip for now" : "Cancel"}</button>}
         </footer>

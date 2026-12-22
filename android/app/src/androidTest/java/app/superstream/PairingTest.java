@@ -13,6 +13,18 @@ import org.junit.Test;
 import org.junit.Assume;
 
 public class PairingTest {
+    @Test public void distinguishTmdbFailureFromBadToken() {
+        for (int code : new int[]{200,401,429,503,0}) {
+            okhttp3.OkHttpClient client = new okhttp3.OkHttpClient.Builder().addInterceptor(chain -> {
+                if (code==0) throw new java.net.UnknownHostException();
+                return new okhttp3.Response.Builder().request(chain.request())
+                        .protocol(okhttp3.Protocol.HTTP_1_1).message("test").code(code)
+                        .body(okhttp3.ResponseBody.create(null, new byte[0])).build();
+            }).build();
+            assertEquals(code==200 ? 1 : code==401 ? 0 : 2, PairingPlugin.validate("test",client));
+        }
+    }
+
     static class Reply extends PluginCall {
         final CompletableFuture<JSObject> response = new CompletableFuture<>();
         Reply() { super(null,"DevicePairing","test","test",new JSObject()); }
