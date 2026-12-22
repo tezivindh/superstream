@@ -45,6 +45,7 @@ android {
         }
     }
     buildTypes {
+        debug { applicationIdSuffix ".preview" }
         release {
             if (keystorePropsFile.exists()) {
                 signingConfig signingConfigs.release
@@ -62,6 +63,8 @@ repositories {
 }
 
 dependencies {
+    implementation "com.squareup.okhttp3:okhttp-tls:4.12.0"
+    implementation "com.journeyapps:zxing-android-embedded:4.3.0"
     implementation "androidx.work:work-runtime:2.10.1"
     implementation fileTree(include: ['*.jar'], dir: 'libs')
     implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"

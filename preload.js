@@ -126,6 +126,7 @@ contextBridge.exposeInMainWorld("electron", {
   deleteAllDownloads: () => ipcRenderer.invoke("delete-all-downloads"),
   resetApp: () => ipcRenderer.invoke("reset-app"),
   // Subtitles
+  subtitleBytes: id => ipcRenderer.invoke("subtitle-bytes",id),
   searchSubtitles: (args) => ipcRenderer.invoke("search-subtitles", args),
   getSubtitleUrl: (args) => ipcRenderer.invoke("get-subtitle-url", args),
   downloadSubtitlesForFile: (args) =>

@@ -16,6 +16,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        registerPlugin(PairingPlugin.class);
         registerPlugin(StreamPlayerPlugin.class);
         registerPlugin(app.superstream.update.AppUpdaterPlugin.class);
         registerPlugin(app.superstream.speech.SpeechPlugin.class);

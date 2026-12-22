@@ -400,6 +400,8 @@ export default function App() {
       if (!mounted) return;
       setApiKey(val || null);
       setApiKeyLoaded(true);
+    }).catch(() => {
+      if (mounted) { setApiKeyLoaded(true); showToast("Could not read your saved TMDB token"); }
     });
     return () => {
       mounted = false;
@@ -925,13 +927,13 @@ export default function App() {
   // Tapping a new-episode reminder opens that show
   useEffect(() => onReminderTap(handleSelectResult), [handleSelectResult]);
 
-  const saveApiKey = useCallback((key) => {
-    secureStorage.set("apikey", key);
+  const saveApiKey = useCallback(async (key) => {
+    await secureStorage.set("apikey", key);
     setApiKey(key);
   }, []);
 
   const changeApiKey = useCallback(() => {
-    secureStorage.set("apikey", "");
+
     setApiKey(null);
     setApiKeyLoaded(true);
     setSkipped(false);
@@ -1318,6 +1320,7 @@ export default function App() {
               <SettingsPage
                 apiKey={apiKey}
                 onChangeApiKey={changeApiKey}
+                onRemoveApiKey={async () => { await secureStorage.set("apikey",""); changeApiKey(); }}
                 initialSection={selected?.section}
                 onNavigate={navigate}
               />

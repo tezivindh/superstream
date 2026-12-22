@@ -860,6 +860,14 @@ final class PlayerOverlay extends FrameLayout {
             ls = cols[1];
         }
         fillTracks(la, "audio", au, "Default");
+        addRow(ls, "Look for Subtitles", null, false, v -> {
+            closePanel();
+            host.event("searchCaptions",new JSONObject());
+        });
+        addRow(ls, "Open subtitle file", null, false, v -> {
+            closePanel();
+            host.event("openCaptions",new JSONObject());
+        });
         fillTracks(ls, "text", tx, "Off");
     }
 

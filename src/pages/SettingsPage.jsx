@@ -1,3 +1,5 @@
+import PairDevice from "../components/PairDevice";
+import {validateToken} from "../components/SetupScreen";
 import { useState, useEffect, useRef } from "react";
 import { useTranslation, Trans } from "react-i18next";
 import { UI_LANGUAGES, resolveLanguage } from "../i18n";
@@ -491,6 +493,19 @@ function CleanRow({
 }
 
 // ── Version & Update Section ──────────────────────────────────────────────────
+function TokenStatus({token,remove}) {
+  const [status,set] = useState("Token saved");
+  return <>
+    <span role="status">{status}</span>
+    <button className="btn btn-ghost" onClick={async () => {
+      set("Checking…");
+      const result = await validateToken(token);
+      set(result.ok ? "Connected" : "Validation failed · " + result.reason);
+    }}>Validate token</button>
+    <button className="btn btn-ghost" onClick={remove}>Remove token</button>
+  </>;
+}
+
 function VersionSection() {
   return <UpdatePanel />;
 }
@@ -1811,6 +1826,29 @@ function TmdbLanguageSection() {
 }
 
 // ── Subtitle Settings ─────────────────────────────────────────────────────────
+function SearchPreferences() {
+  const [language,setLanguage] = useStored("subSecondary","");
+  const [provider,setProvider] = useStored("subProvider","SubDL");
+  const [delay,setDelay] = useStored("subDelay",0);
+  return <div style={{display:"grid",gap:12,marginBottom:20}}>
+    <Preference name="subSearch" title="Automatically search on playback" />
+    <Preference name="subFetch" title="Download the best match automatically" />
+    {!isAndroid && <Preference name="subAuto" title="Enable downloaded subtitles automatically" />}
+    <Preference name="subRemember" title="Remember my subtitle selection" />
+    <label>Secondary language <select value={language} onChange={e=>setLanguage(e.target.value)}>
+      <option value="">None</option>{SUBTITLE_LANGUAGES.map(l=><option key={l.code} value={l.code}>{l.label}</option>)}
+    </select></label>
+    <label>Preferred provider <select value={provider} onChange={e=>setProvider(e.target.value)}>
+      <option>SubDL</option><option>Wyzie</option>
+    </select></label>
+    <label>Subtitle delay in seconds (applies on load) <input type="number" step="0.25" value={delay} onChange={e=>setDelay(e.target.value)} /></label>
+  </div>;
+}
+function Preference({name,title}) {
+  const [value,setValue]=useStored(name,false);
+  return <label><input type="checkbox" checked={value} onChange={e=>setValue(e.target.checked)} /> {title}</label>;
+}
+
 function SubtitleSettingsSection() {
   const { t } = useTranslation();
   const [enabled, setEnabled] = useState(
@@ -1866,6 +1904,7 @@ function SubtitleSettingsSection() {
         {t("settings.subtitles.title")}
       </div>
 
+      <SearchPreferences />
       {/* Source info */}
       <div
         style={{
@@ -2000,7 +2039,7 @@ function SubtitleSettingsSection() {
                 }}
                 onClick={() =>
                   window.electron?.openExternal(
-                    "https://sub.wyzie.ru",
+                    "https://sub.wyzie.io/redeem",
                   )
                 }
               >
@@ -2050,7 +2089,7 @@ function SubtitleSettingsSection() {
                   style={{ padding: "6px 12px", fontSize: 12 }}
                   onClick={() =>
                     window.electron?.openExternal(
-                      `https://store.wyzie.io/dashboard?key=${wyzieApiKey.trim()}`,
+                      "https://store.wyzie.io/dashboard",
                     )
                   }
                   title={t("settings.subtitles.openDashboard")}
@@ -3209,6 +3248,7 @@ function SettingsTopBar({ sectionRefs, contentRef }) {
 export default function SettingsPage({
   apiKey,
   onChangeApiKey,
+  onRemoveApiKey,
   initialSection,
   onNavigate,
 }) {
@@ -3589,9 +3629,11 @@ export default function SettingsPage({
                 }}
               >
                 {apiKey
-                  ? apiKey.slice(0, 8) + "••••••••••••••••"
+                  ? "••••••••••••••••"
                   : t("settings.general.notSet")}
               </code>
+              <PairDevice configured={!!apiKey} />
+              {apiKey && <TokenStatus token={apiKey} remove={onRemoveApiKey} />}
               <button className="btn btn-ghost" onClick={onChangeApiKey}>
                 {t("settings.general.changeToken")}
               </button>
@@ -4143,7 +4185,8 @@ export default function SettingsPage({
             title={t("settings.groups.subtitles.title")}
             subtitle={t("settings.groups.subtitles.subtitle")}
           />
-          {isAndroid ? <SubtitleStyleSettings /> : <SubtitleSettingsSection />}
+          {isAndroid && <SubtitleStyleSettings />}
+          <SubtitleSettingsSection />
         </div>
 
         {/* ══════════════════════════════════════════════════════════════════ */}

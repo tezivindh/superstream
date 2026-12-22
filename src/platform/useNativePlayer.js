@@ -1,3 +1,4 @@
+import { automatic, findSubs, label, loadSub, localSub } from "./playbackSubs";
 // Android only: feeds the native Netflix-style player controls
 // (android/.../player/PlayerOverlay.java) and reacts to what the user does there.
 //
@@ -77,6 +78,32 @@ export function useNativePlayerControls({
 }) {
   const cb = useRef({});
   cb.current = { onPickSource, onNext, onPickEpisode, currentSource, sources };
+
+  useEffect(() => {
+    if (!isAndroid || !playing || !contentKey) return;
+    let active=true;
+    const toast = text => StreamPlayer.toast({text});
+    const send = cmd => active && StreamPlayer.command(cmd);
+    const manual = async () => {
+      try {
+        toast("Searching for subtitles…");
+        const rows=await findSubs(contentKey);
+        if (!active) return;
+        const pick=await StreamPlayer.chooseCaption({rows:rows.map(label)});
+        if (pick?.index != null) send(await loadSub(contentKey,rows[pick.index]));
+      } catch(e) { if(active) toast(e.message); }
+    };
+    const local = async () => {
+      try {
+        const file=await StreamPlayer.openCaption();
+        if (file?.data) send(localSub(Uint8Array.from(atob(file.data),c=>c.charCodeAt(0)),"External subtitles"));
+      } catch(e) { if(active) toast(e.message); }
+    };
+    const off = onPlayerEvent("searchCaptions",manual);
+    const offLocal = onPlayerEvent("openCaptions",local);
+    const ready = onPlayerEvent("captionReady",()=>automatic(contentKey,send,()=>active).catch(e=>active && toast(e.message)));
+    return () => { active=false; off(); offLocal(); ready(); };
+  },[playing,contentKey,currentSource]);
 
   // Servers already tried for this title (auto-fallback never loops).
   const tried = useRef(new Set());

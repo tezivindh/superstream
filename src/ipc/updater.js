@@ -1,4 +1,4 @@
-const { app, ipcMain, Notification, shell } = require("electron");
+const { app, ipcMain, Notification } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 const { promisify } = require("node:util");
@@ -103,6 +103,31 @@ function check() {
   return checking;
 }
 
+async function replaceMacBundle(file, version) {
+  const bundle = path.resolve(process.execPath, "../../..");
+  if (path.basename(bundle) !== "Superstream.app" || fs.lstatSync(bundle).isSymbolicLink())
+    throw Error("Move Superstream.app to Applications before updating.");
+  const parent = path.dirname(bundle);
+  const stage = await fs.promises.mkdtemp(path.join(parent,".superstream-"));
+  const mount = path.join(stage,"volume");
+  const next = path.join(stage,"Superstream.app");
+  const old = path.join(stage,"previous.app");
+  await run("/usr/bin/hdiutil",["attach",file,"-readonly","-nobrowse","-mountpoint",mount]);
+  try {
+    await run("/usr/bin/ditto",[path.join(mount,"Superstream.app"),next]);
+    await run("/usr/bin/codesign",["--verify","--deep","--strict",next]);
+    const read = async field => (await run("/usr/libexec/PlistBuddy",["-c","Print :"+field,path.join(next,"Contents/Info.plist")])).stdout.trim();
+    if (await read("CFBundleIdentifier") !== "app.superstream.desktop" ||
+        await read("CFBundleShortVersionString") !== version) throw Error("Unexpected macOS bundle identity");
+  } finally { await run("/usr/bin/hdiutil",["detach",mount]); }
+  await fs.promises.rename(bundle,old);
+  try { await fs.promises.rename(next,bundle); }
+  catch (e) { await fs.promises.rename(old,bundle); throw e; }
+  // Keep the previous bundle for recovery until macOS moves it to Trash.
+  await require("electron").shell.trashItem(stage).catch(()=>{});
+  app.relaunch();
+}
+
 async function install(quit) {
   if (installing) return;
   if (!ready || checking) await check();
@@ -130,10 +155,7 @@ async function install(quit) {
       fs.unlinkSync(signal);
       child.unref();
     } else if (mac) {
-      const err = await shell.openPath(file);
-      if (err) throw Error(err);
-      set("ready",{warning:"Complete the installation in Finder."});
-      return;
+      await replaceMacBundle(file,info.latest);
     } else if (process.env.APPIMAGE) {
       const dest = process.env.APPIMAGE;
       await fs.promises.copyFile(file,dest+".new");

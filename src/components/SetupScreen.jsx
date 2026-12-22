@@ -1,9 +1,11 @@
+import PairDevice from "./PairDevice";
+import { isTV } from "../platform";
 import { useState, useEffect, useRef } from "react";
 import { SuperstreamLogo, PlayIcon } from "./Icons";
 
 const TMDB_BASE = "https://api.themoviedb.org/3";
 
-async function validateToken(token) {
+export async function validateToken(token) {
   // Step 1: Can we reach TMDB at all?
   try {
     const pingRes = await fetch(`${TMDB_BASE}/configuration`, {
@@ -96,7 +98,7 @@ export default function SetupScreen({ onSave, onSkip }) {
   useEffect(() => {
     const t = setTimeout(() => {
       window.focus();
-      inputRef.current?.focus();
+      (isTV() ? document.querySelector("[data-pair]") : inputRef.current)?.focus();
     }, 50);
     return () => clearTimeout(t);
   }, []);
@@ -109,7 +111,8 @@ export default function SetupScreen({ onSave, onSkip }) {
     const result = await validateToken(token);
     setChecking(false);
     if (result.ok) {
-      onSave(token);
+      try { await onSave(token); }
+      catch { setError({title:"Could not save token",body:"Check secure storage and try again."}); }
     } else {
       setError(errorMessage(result.reason, result.status));
     }
@@ -122,6 +125,7 @@ export default function SetupScreen({ onSave, onSkip }) {
           <SuperstreamLogo />
         </div>
         <div className="apikey-title">SUPERSTREAM</div>
+        <PairDevice />
         <p className="apikey-sub">
           Enter your <strong>free</strong> TMDB{" "}
           <strong>Read Access Token</strong> to get started.
@@ -145,6 +149,7 @@ export default function SetupScreen({ onSave, onSkip }) {
         </p>
         <input
           className={`apikey-input${error ? " apikey-input-error" : ""}`}
+          type="password" autoComplete="off"
           placeholder="Paste your TMDB Read Access Token (eyJ...)..."
           value={key}
           onChange={(e) => {

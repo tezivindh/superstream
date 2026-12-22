@@ -391,9 +391,10 @@
     })();
   };
   // Show a subtitle file on the site's own <video> (native cue rendering).
+  window.__sbCaptions = showSubOnVideo;
   function showSubOnVideo(v, vtt, label, lang) {
     var old = v.querySelector("track[data-sb-sub]");
-    if (old) old.parentNode.removeChild(old);
+    if (old) { URL.revokeObjectURL(old.src); old.parentNode.removeChild(old); }
     for (var i = 0; i < v.textTracks.length; i++) v.textTracks[i].mode = "disabled";
     if (!vtt) return;
     var tr = document.createElement("track");
