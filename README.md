@@ -23,6 +23,8 @@ Official builds download and verify stable updates in the background. Open Setti
 
 ## First start
 
+For the preview, see [TV pairing and subtitle setup](PAIRING.md).
+
 Superstream uses [TMDB](https://www.themoviedb.org/) for titles and artwork. Create a free account, open
 [Settings → API](https://www.themoviedb.org/settings/api) and paste the **API Read Access Token** into the app.
 

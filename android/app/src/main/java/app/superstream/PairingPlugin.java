@@ -155,7 +155,7 @@ public class PairingPlugin extends Plugin {
         startActivityForResult(call,i,"result");
     }
 
-    @ActivityCallback private void result(PluginCall call, ActivityResult result) {
+    @ActivityCallback void result(PluginCall call, ActivityResult result) {
         if (call==null) return;
         if (result.getResultCode()!=Activity.RESULT_OK || result.getData()==null) {
             call.reject("Scan canceled. Allow camera access in Android settings to scan."); return;

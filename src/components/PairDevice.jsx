@@ -27,7 +27,7 @@ export default function PairDevice({ configured = false }) {
   };
   useEffect(() => () => {
     attempt.current++;
-    if (isAndroid) pairing.stop();
+    if (isAndroid && attempt.current > 1) pairing.stop();
   }, []);
   useEffect(() => {
     if (!state) return;
